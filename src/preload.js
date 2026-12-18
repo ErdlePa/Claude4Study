@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld("api", {
   chatLogin: () => ipcRenderer.send("chat-login"),
   onAuthEvent: (cb) => ipcRenderer.on("auth-event", (_e, m) => cb(m)),
   chatNew: () => ipcRenderer.send("chat-new"),
+  chatFast: (f) => ipcRenderer.send("chat-fast", f),
+  chatWarm: () => ipcRenderer.send("chat-warm"),
   onChatEvent: (cb) => ipcRenderer.on("chat-event", (_e, m) => cb(m)),
 
   interrupt: () => ipcRenderer.send("board-interrupt"),

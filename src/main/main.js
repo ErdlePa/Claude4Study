@@ -154,6 +154,8 @@ ipcMain.on("chat-login", async () => {
   send({ state: ok ? "done" : "failed" });
 });
 ipcMain.on("chat-new", () => claude?.newSession());
+ipcMain.on("chat-fast", (_e, f) => claude?.setFast(!!f));
+ipcMain.on("chat-warm", () => claude?.warm());
 
 app.whenReady().then(() => {
   remote = startRemote({ send: (m) => win?.webContents.send("remote-event", m) });

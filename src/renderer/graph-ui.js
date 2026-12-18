@@ -365,16 +365,71 @@
     }
   }
 
-  // Sliders as a bar below a graph (graph option sliders_below), usable without the panel.
+  // Sliders as a bar below a graph (graph option sliders_below) or below a diagram with its
+  // own sliders, usable without the panel: ▶ plays a slider, a click on the number types one in.
   class SliderBars {
     constructor(board, container, getPanel) {
       this.board = board;
       this.container = container;
       this.getPanel = getPanel;
       this.bars = new Map(); // item id -> { el, sig }
+      this.playing = null; // { id, index, timer, btn }
+      this.home = new Map(); // item id -> default bar offset [dx, dy] from the item's x, y (world units)
+    }
+    // Where the bar sits, relative to the item's x, y: where the user dragged it (bar_offset),
+    // else below the item as it was when the bar first appeared. Fixed, so a moving
+    // diagram (a swinging pendulum) doesn't drag its bar along.
+    offsetOf(it) {
+      if (Array.isArray(it.bar_offset)) return it.bar_offset;
+      let off = this.home.get(it.id);
+      if (!off) {
+        const box = it.type === "graph" ? { x: it.x, y: it.y, w: it.width, h: it.height } : it.bbox;
+        off = [box.x - it.x, box.y + box.h - it.y + 6 / this.board.cam.z];
+        this.home.set(it.id, off);
+      }
+      return off;
+    }
+    // Drag the bar by its background or its grip; the place is saved with the item.
+    makeDraggable(id, bar) {
+      bar.el.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || e.target.closest("input, button, .sval")) return;
+        const it = this.board.items.get(id);
+        if (!it) return;
+        e.preventDefault();
+        const start = [...this.offsetOf(it)], sx = e.clientX, sy = e.clientY;
+        bar.el.setPointerCapture(e.pointerId);
+        bar.el.classList.add("dragging");
+        bar.drag = start;
+        const move = (ev) => {
+          const z = this.board.cam.z;
+          bar.drag = [start[0] + (ev.clientX - sx) / z, start[1] + (ev.clientY - sy) / z];
+          this.place(it, bar);
+        };
+        const up = () => {
+          bar.el.removeEventListener("pointermove", move);
+          bar.el.classList.remove("dragging");
+          const off = bar.drag;
+          bar.drag = null;
+          if (off && (off[0] !== start[0] || off[1] !== start[1])) this.board.updateItem(id, { bar_offset: off.map((v) => +v.toFixed(1)) });
+        };
+        bar.el.addEventListener("pointermove", move);
+        bar.el.addEventListener("pointerup", up, { once: true });
+        bar.el.addEventListener("pointercancel", up, { once: true });
+      });
+    }
+    place(it, bar) {
+      const z = this.board.cam.z;
+      const [dx, dy] = bar.drag ?? this.offsetOf(it);
+      const [sx, sy] = this.board.worldToScreen(it.x + dx, it.y + dy);
+      bar.el.style.left = `${sx}px`;
+      bar.el.style.top = `${sy}px`;
+      bar.el.style.width = `${it.type === "graph" ? Math.max(220, Math.min(it.width * z, 520)) : 260}px`;
+    }
+    hasBar(it) {
+      return (it.type === "graph" && it.sliders_below) || (it.type === "diagram" && !it.link && it.exprs?.length > 0);
     }
     rowsOf(it) {
-      if (!it.sliders_below) return [];
+      if (!this.hasBar(it)) return [];
       let results;
       try { results = GraphEngine.analyze(it); } catch { return []; }
       return results
@@ -387,20 +442,21 @@
     }
     sync() {
       const seen = new Set();
-      const z = this.board.cam.z;
       for (const it of this.board.items.values()) {
-        if (it.type !== "graph") continue;
         const rows = this.rowsOf(it);
         if (!rows.length) continue;
         seen.add(it.id);
         let bar = this.bars.get(it.id);
         const sig = rows.map((r) => `${r.index}:${r.name}:${r.s.min}:${r.s.max}:${r.s.step}`).join("|");
         if (!bar || bar.sig !== sig) {
+          if (bar && this.playing?.id === it.id) this.stop();
           bar?.el.remove();
           bar = { el: h("div", { class: "floating sbar" }), sig };
           bar.el.addEventListener("pointerdown", (e) => e.stopPropagation());
           bar.el.addEventListener("wheel", (e) => e.stopPropagation());
-          for (const r of rows) bar.el.append(this.buildRow(it.id, r, bar));
+          bar.el.title = "Ziehen zum Verschieben";
+          this.makeDraggable(it.id, bar);
+          for (const r of rows) bar.el.append(this.buildRow(it.id, r));
           this.container.appendChild(bar.el);
           this.bars.set(it.id, bar);
         }
@@ -408,36 +464,101 @@
           const range = bar.el.querySelector(`input[data-i="${r.index}"]`);
           if (range && document.activeElement !== range && +range.value !== r.value) range.value = r.value;
           const val = bar.el.querySelector(`.sval[data-i="${r.index}"]`);
-          if (val) val.textContent = fmt(r.value, 3);
+          if (val && !val.classList.contains("editing")) val.textContent = fmt(r.value, 3);
         }
-        const [sx, sy] = this.board.worldToScreen(it.x, it.y);
-        bar.el.style.left = `${sx}px`;
-        bar.el.style.top = `${sy + it.height * z + 6}px`;
-        bar.el.style.width = `${Math.max(180, it.width * z)}px`;
+        this.place(it, bar);
       }
-      for (const [id, bar] of this.bars) if (!seen.has(id)) { bar.el.remove(); this.bars.delete(id); }
+      for (const [id, bar] of this.bars) if (!seen.has(id)) {
+        if (this.playing?.id === id) this.stop();
+        bar.el.remove(); this.bars.delete(id);
+        if (!this.board.items.has(id)) this.home.delete(id);
+      }
     }
-    buildRow(id, r, bar) {
+    // Sets a slider's value; with grow the slider's range widens to take it.
+    setValue(id, r, v, { grow = false } = {}) {
+      const it = this.board.items.get(id);
+      if (!it) return;
+      v = +(+v).toFixed(6);
+      const exprs = it.exprs.map((e, k) => {
+        if (k !== r.index) return e;
+        const out = { ...e, text: `${r.name} = ${v}` };
+        if (grow && (v < r.s.min || v > r.s.max)) out.slider = { ...r.s, min: Math.min(r.s.min, v), max: Math.max(r.s.max, v) };
+        return out;
+      });
+      this.board.updateItem(id, { exprs }, { record: false });
+      const panel = this.getPanel();
+      if (panel?.id === id) panel.refresh();
+    }
+    buildRow(id, r) {
       const range = h("input", { type: "range", "data-i": r.index, min: r.s.min, max: r.s.max, step: r.s.step, value: r.value });
-      range.addEventListener("pointerdown", () => this.board.recordUpdate([id]));
+      range.addEventListener("pointerdown", () => { if (this.playing?.id === id && this.playing.index === r.index) this.stop(); this.board.recordUpdate([id]); });
       let raf = 0;
       range.addEventListener("input", () => {
         if (raf) return;
-        raf = requestAnimationFrame(() => {
-          raf = 0;
-          const it = this.board.items.get(id);
-          if (!it) return;
-          const v = +(+range.value).toFixed(6);
-          const exprs = it.exprs.map((e, k) => (k === r.index ? { ...e, text: `${r.name} = ${v}` } : e));
-          this.board.updateItem(id, { exprs }, { record: false });
-          const panel = this.getPanel();
-          if (panel?.id === id) panel.refresh();
-        });
+        raf = requestAnimationFrame(() => { raf = 0; this.setValue(id, r, range.value); });
       });
-      return h("div", { class: "srow" },
-        h("span", { class: "sname" }, r.name),
-        range,
-        h("span", { class: "sval", "data-i": r.index }, fmt(r.value, 3)));
+      const val = h("span", { class: "sval", "data-i": r.index, title: "Klicken, um einen Wert einzugeben" }, fmt(r.value, 3));
+      val.addEventListener("click", () => this.editValue(id, r, val));
+      const playing = this.playing?.id === id && this.playing.index === r.index;
+      const play = h("button", { class: "splay", title: "Abspielen" }, playing ? "⏸" : "▶");
+      play.addEventListener("click", () => this.toggle(id, r, play));
+      if (playing) this.playing.btn = play;
+      return h("div", { class: "srow" }, h("span", { class: "sgrip", title: "Ziehen zum Verschieben" }, "⠿"), h("span", { class: "sname" }, r.name), range, val, play);
+    }
+    // A click on the number turns it into an input: Enter or leaving it sets the value
+    // (any expression, e.g. pi/4), Esc cancels.
+    editValue(id, r, val) {
+      if (val.classList.contains("editing")) return;
+      const it = this.board.items.get(id);
+      const cur = it ? GraphEngine.variables(it)[r.name] : r.value;
+      val.classList.add("editing");
+      const inp = h("input", { class: "sedit", type: "text", value: fmt(cur ?? r.value, 6) });
+      val.replaceChildren(inp);
+      inp.focus(); inp.select();
+      let done = false;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        val.classList.remove("editing");
+        let v = NaN;
+        if (ok) try { v = +math.evaluate(inp.value.replace(/,/g, ".").replace(/π/g, "pi")); } catch {}
+        val.textContent = fmt(Number.isFinite(v) ? v : cur ?? r.value, 3);
+        if (!Number.isFinite(v)) return;
+        if (this.playing?.id === id && this.playing.index === r.index) this.stop();
+        this.board.recordUpdate([id]);
+        this.setValue(id, r, v, { grow: true });
+      };
+      inp.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") finish(true);
+        else if (e.key === "Escape") finish(false);
+      });
+      inp.addEventListener("blur", () => finish(true));
+    }
+    toggle(id, r, btn) {
+      const same = this.playing?.id === id && this.playing.index === r.index;
+      this.stop();
+      if (same) return;
+      btn.textContent = "⏸";
+      this.board.recordUpdate([id]);
+      let dir = 1;
+      const tick = () => {
+        const it = this.board.items.get(id);
+        if (!it || !this.playing) return;
+        const cur = GraphEngine.variables(it)[r.name];
+        let v = (Number.isFinite(cur) ? cur : r.s.min) + dir * (r.s.max - r.s.min) / 150;
+        if (v > r.s.max) { v = r.s.max; dir = -1; }
+        if (v < r.s.min) { v = r.s.min; dir = 1; }
+        this.setValue(id, r, +v.toFixed(4));
+        this.playing.timer = setTimeout(tick, 40);
+      };
+      this.playing = { id, index: r.index, btn, timer: setTimeout(tick, 0) };
+    }
+    stop() {
+      if (!this.playing) return;
+      clearTimeout(this.playing.timer);
+      if (this.playing.btn) this.playing.btn.textContent = "▶";
+      this.playing = null;
     }
   }
 

@@ -177,8 +177,20 @@ body.teach #board-wrap { box-shadow: inset 0 0 0 2px rgba(201,100,66,.45); }
 #chat .msg.tool { color: #8b909a; font-size: 11px; padding: 0 8px; }
 #chat .msg.error { background: #5a2a2a; }
 #chat-form { display: flex; gap: 4px; }
-#chat-input { flex: 1; min-width: 0; background: #1d1f23; color: inherit; border: 1px solid #3a3e46; border-radius: 8px; padding: 6px 8px; }
-#chat.busy #chat-input { opacity: .6; }
+#chat-input { flex: 1; min-width: 0; background: #1d1f23; color: inherit; border: 1px solid #3a3e46; border-radius: 8px; padding: 3px 8px; }
+#chat-input { resize: none; font: inherit; font-size: 13px; line-height: 1.35; height: calc(1.35em + 8px); max-height: 120px; overflow-y: hidden; box-sizing: border-box; }
+#chat-input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#chat-input::-webkit-scrollbar { width: 6px; }
+#chat-input::-webkit-scrollbar-button { display: none; }
+#chat-input::-webkit-scrollbar-thumb { background: #3a3e46; border-radius: 3px; }
+#chat-input::-webkit-scrollbar-track { background: transparent; }
+#chat-status { color: #8b909a; font-size: 11px; margin-left: 4px; }
+#chat.busy #chat-status::before { content: "●"; color: #4aa3ff; margin-right: 4px; animation: chat-pulse 1s ease-in-out infinite; }
+@keyframes chat-pulse { 50% { opacity: .2; } }
+#chat .msg.queued { opacity: .55; font-style: italic; }
+#chat .msg.dropped { opacity: .55; text-decoration: line-through; }
+#chat .msg.linked { cursor: pointer; }
+#chat .msg.linked:hover { outline: 1px solid #4aa3ff; }
 #chat-form button { background: #3a3e46; color: inherit; border: 0; border-radius: 8px; padding: 0 9px; cursor: pointer; }
 #chat-form button.on { background: #2f6b3f; }
 #chat .login-btn { margin-top: 4px; background: #3a6ea5; color: #fff; border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
@@ -186,6 +198,15 @@ body.teach #board-wrap { box-shadow: inset 0 0 0 2px rgba(201,100,66,.45); }
 /* sliders below a graph */
 .sbar { position: absolute; z-index: 4; display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; font-size: 12px; }
 .sbar .srow { display: flex; align-items: center; gap: 6px; }
-.sbar .sname { min-width: 18px; font-style: italic; color: #c3c8cf; }
+.sbar { cursor: grab; box-sizing: border-box; }
+.sbar.dragging { cursor: grabbing; opacity: .9; }
+.sbar .sgrip { color: #8b909a; font-size: 15px; line-height: 1; cursor: grab; user-select: none; }
+.sbar input, .sbar button { cursor: pointer; }
+.sbar .srow:not(:first-child) .sgrip { visibility: hidden; }
+.sbar .sname { min-width: 34px; font-style: italic; color: #c3c8cf; }
 .sbar input[type="range"] { flex: 1; min-width: 0; accent-color: #c96442; }
-.sbar .sval { min-width: 44px; text-align: right; color: #c3c8cf; font-variant-numeric: tabular-nums; }
+.sbar .sval { width: 48px; flex: none; overflow: hidden; text-align: right; color: #c3c8cf; font-variant-numeric: tabular-nums; cursor: text; border-radius: 4px; padding: 0 3px; }
+.sbar .sval:hover { background: #2a2d33; }
+.sbar .sedit { width: 100%; box-sizing: border-box; background: #1d1f23; color: inherit; border: 1px solid #4aa3ff; border-radius: 4px; padding: 0 3px; font: inherit; text-align: right; }
+.sbar .splay { background: none; border: 0; color: #c3c8cf; cursor: pointer; font-size: 12px; padding: 0 2px; width: 18px; }
+.sbar .splay:hover { color: #fff; }

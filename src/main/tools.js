@@ -195,6 +195,7 @@ const TOOLS = [
         scale: { type: "number", description: "New size of a diagram (1 = normal)" },
         params: { type: "object", description: "Diagram: parameters to change (angle, forces, labels, elements, f, g, …)" },
         link: { type: "string", description: "Diagram: id of a coordinate system whose sliders drive it (\"\" to unlink)" },
+        sliders: { description: "Diagram: replace its own sliders (same format as in diagram; [] removes them)" },
       },
       required: ["id"],
     },
@@ -255,7 +256,7 @@ const TOOLS = [
       "or {type, label, voltage, closed}, or {parallel: [elements]}; current (label of a current arrow)\n" +
       "- lens (thin lens): f (focal length, negative = diverging), g (object distance), G (object height); draws the three principal rays and the computed image; returns b, B, magnification\n" +
       "- minkowski: beta (v/c, 0.5), range (4), events [{x, ct, label}], hyperbolas (true); returns gamma and each event's x', ct'\n" +
-      "SLIDERS: give link (id of a coordinate system) and write numeric parameters as expressions in its slider variables, e.g. pendulum angle \"phi0*cos(sqrt(g/l)*t)*180/pi\" (degrees), length \"l\" (pendulum, 200 px per unit; px_per_unit), " +
+      "SLIDERS: give sliders (the diagram's own slider bar with ▶, no coordinate system needed: [\"phi0 = 0.4 [0..1]\", \"t = 0 [0..10]\"]) or link (id of a coordinate system) and write numeric parameters as expressions in those variables, e.g. pendulum angle \"phi0*cos(sqrt(g/l)*t)*180/pi\" (degrees), length \"l\" (pendulum, 200 px per unit; px_per_unit), " +
       "projectile t (ball at time t) and px_per_unit (fixed scale), spring stretch \"A*cos(w*t)\", minkowski beta \"v\"; labels may contain {{expr}} for live values. Moving or animating a slider redraws the diagram.\n" +
       "labels: {key: \"$LaTeX$\"} overrides any default label (keys: gravity, normal, friction, applied, tension, parallel, perpendicular, angle, mass, length, k, x, m1, m2, v0, range, h, r, v, F, omega, G, B, g, b, F', …). " +
       "Units on the board are pixels; scale resizes (1 = normal, ~400–600 px wide).",
@@ -263,7 +264,8 @@ const TOOLS = [
       type: "object",
       properties: {
         kind: { type: "string", enum: ["incline", "block", "pendulum", "spring", "pulley", "projectile", "circular", "circuit", "lens", "minkowski"] },
-        link: { type: "string", description: "Id of a coordinate system whose sliders drive the parameters" },
+        sliders: { description: "A list (or one string separated by ;) of the diagram's own sliders, shown as a bar below it with ▶ (no coordinate system needed): \"name = value\" or \"name = value [min..max]\" or \"name = value [min..max..step]\", or {name, value, min, max, step}. Use these when only the sketch should move" },
+        link: { type: "string", description: "Id of a coordinate system whose sliders drive the parameters (when the formula's graph is wanted too)" },
         x: { type: "number", description: "Left edge. Omit x and y (and the placement fields) for automatic placement" },
         y: { type: "number", description: "Top edge" },
         ...placement,

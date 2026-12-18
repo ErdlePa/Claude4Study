@@ -35,7 +35,8 @@ const EXTRA_TOOLS = [
       "(rows separated by ';', graph syntax as in the graph tool, incl. ode(\"x'' = …\", x0, v0); panel opens the sliders for the user), " +
       "'graph: z = x^2 - y^2 | 3d | z -5..5' (3D), " +
       "'diagram: incline | angle 30 | forces gravity normal friction | label.gravity $m\\vec g$' (physics sketches, see the diagram tool; " +
-      "'| link' drives the diagram's expression parameters by the sliders of the answer's graph; circuits: " +
+      "'| sliders phi0 = 0.4 [0..1]; l = 1; g = 9.81; t = 0 [0..10]' gives the diagram its own slider bar (▶ plays) without a coordinate system, " +
+      "'| link' instead drives it by the sliders of the answer's graph; circuits: " +
       "'diagram: circuit | elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch | current I'), '---' starts a new column to the right. " +
       "Returns the group, each item's id and bbox, and problems (latex_error, overlaps, graph row errors).",
     inputSchema: {

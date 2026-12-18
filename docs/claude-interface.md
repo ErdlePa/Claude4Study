@@ -4,7 +4,7 @@ Claude Code (or any script on the same computer) controls the running app throug
 
 - **The MCP server** [`tools/mcp-server.mjs`](../tools/mcp-server.mjs), registered for this project in [`.mcp.json`](../.mcp.json). It gives Claude Code the board as native tools (`mcp__whiteboard__…`): every drawing tool below, plus `board_md` (a whole answer in compact markup, see below), `board_do` (several actions in one call), `board_state` (brief by default, `full: true` for everything), `board_screenshot` (returns the image itself), `board_calc` and `boards` (`action`: list, open, new, rename, delete). Every drawing tool also accepts `fast: true`. This is the fastest way: no shell, no temporary files, no escaping.
 - **The command line** `tools/board.mjs`, for scripts and as a fallback.
-- **A prompt hook** [`tools/prompt-hook.mjs`](../tools/prompt-hook.mjs), set up in [`.claude/settings.json`](../.claude/settings.json) (`UserPromptSubmit`). It adds the brief board state (mode, view, free spot, items in view) to each of your messages, so Claude can draw right away without calling `board_state` first. It prints nothing when the app is not running.
+- **A prompt hook** [`tools/prompt-hook.mjs`](../tools/prompt-hook.mjs), set up in [`.claude/settings.json`](../.claude/settings.json) (`UserPromptSubmit`). It adds the brief board state (mode, view, free spot, items in view) to each of your messages, so Claude can draw right away without calling `board_state` first. It prints nothing when the app is not running. The app's own chat panel skips the hook (`CLAUDE4STUDY_CHAT`) and attaches the state itself, as `<board-state>`, without an extra process and only with the first question or after the user changed the board, switched the mode or opened another board.
 
 The HTTP server The server listens on `127.0.0.1` only, refuses requests from web pages (any request with an `Origin` header), and requires a random token that changes on every start. The app writes the port and token to `control.json` in its data folder. `tools/board.mjs` reads that file and wraps everything in commands.
 
@@ -71,7 +71,15 @@ Ready-made, correctly drawn sketches with LaTeX labels ([`src/renderer/diagrams.
 
 ### Diagrams driven by sliders
 
-Give a diagram `link` (the id of a coordinate system) and write its numeric parameters as expressions in that system's slider variables. Moving, playing or animating a slider redraws the diagram, and `{{expr}}` in a label shows a live value:
+Give a diagram its own `sliders` and write its numeric parameters as expressions in them. The sliders appear as a bar below the sketch: ▶ plays a slider, a click on the number lets you type a value (also `pi/4`). No coordinate system is needed:
+
+```
+diagram: pendulum | angle phi0*cos(sqrt(g/l)*t)*180/pi | length l | sliders phi0 = 0.4 [0..1]; l = 1; g = 9.81; t = 0 [0..10]
+```
+
+Each slider is `name = value`, optionally `[min..max]` or `[min..max..step]`; in the `diagram` tool `sliders` is a list of these strings (or `{name, value, min, max, step}`), and `edit_item` with `sliders` replaces them.
+
+To show the formula's graph as well, give the diagram `link` (the id of a coordinate system) and write its numeric parameters as expressions in that system's slider variables. Moving, playing or animating a slider redraws the diagram, and `{{expr}}` in a label shows a live value:
 
 ```
 diagram: pendulum | angle phi0*cos(sqrt(g/l)*t)*180/pi | amplitude phi0*180/pi | length l | link | label.angle $\varphi = {{phi0*cos(sqrt(g/l)*t)*180/pi}}°$

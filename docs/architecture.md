@@ -60,7 +60,7 @@ A board is `{cam, seq, items}`. Each item has an `id` (`u…` for the user's, `c
 | `path` | `points`, `color`, `width`, `closed`, `smooth` |
 | `graph` | `x`, `y`, `width`, `height`, `view {x_min, x_max, y_min, y_max}`, `exprs [{text, color, hidden, label, slider}]`, settings |
 | `pin` | `x`, `y`, `n`, `r`, `color` |
-| `diagram` | `x`, `y`, `kind`, `scale`, `color`, `params` (the kind's parameters, numbers or expressions), `link` (id of a graph whose sliders drive it) |
+| `diagram` | `x`, `y`, `kind`, `scale`, `color`, `params` (the kind's parameters, numbers or expressions), `link` (id of a graph whose sliders drive it), `exprs` (its own slider rows, as in a graph, when not linked) |
 | `plot` | older function plots, kept so old boards still render |
 
 ## Data folder

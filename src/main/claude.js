@@ -24,6 +24,8 @@ function startClaude({ send }) {
   let busy = false;
   let sessionId = null;
   let streamed = false;
+  let disposed = false, procFast = false;
+  let fast = false; // "schnell": faster model and less thinking
 
   const emit = (msg) => send(msg);
 
@@ -36,10 +38,12 @@ function startClaude({ send }) {
       "--include-partial-messages",
       "--verbose",
     ];
+    procFast = fast;
+    if (fast) args.push("--model", "sonnet", "--effort", "low");
     if (sessionId) args.push("--resume", sessionId);
     try {
       const { cmd, shell } = claudeCommand();
-      proc = spawn(cmd, args, { cwd: PROJECT_DIR, shell, windowsHide: true });
+      proc = spawn(cmd, args, { cwd: PROJECT_DIR, shell, windowsHide: true, env: { ...process.env, CLAUDE4STUDY_CHAT: "1" } });
     } catch (e) {
       emit({ type: "error", text: String(e.message || e) });
       proc = null;
@@ -79,6 +83,9 @@ function startClaude({ send }) {
     return true;
   }
 
+  let warmTimer = 0;
+  function warmSoon() { clearTimeout(warmTimer); warmTimer = setTimeout(() => { if (!proc && !disposed) ensure(); }, 300); }
+
   function handle(line) {
     let m;
     try {
@@ -98,10 +105,11 @@ function startClaude({ send }) {
       streamed = false;
       if (m.is_error) emit(needsLoginText(m.result) ? { type: "login", text: m.result } : { type: "error", text: m.result || "Fehler" });
       emit({ type: "done" });
+      if (procFast !== fast) api.stop(); // model switched during the answer
     }
   }
 
-  return {
+  const api = {
     ask(text) {
       if (!ensure()) return;
       busy = true;
@@ -119,15 +127,26 @@ function startClaude({ send }) {
         busy = false;
         emit({ type: "done" });
       }
+      warmSoon();
     },
     newSession() {
       this.stop();
       sessionId = null;
     },
+    // Start the process before the first question, so CLI, MCP server and session are ready.
+    warm() { ensure(); },
+    setFast(f) {
+      if (fast === !!f) return;
+      fast = !!f;
+      if (!busy) this.stop(); // restarts (prewarmed) with the new model
+    },
     dispose() {
+      disposed = true;
+      clearTimeout(warmTimer);
       this.stop();
     },
   };
+  return api;
 }
 
 module.exports = { startClaude, claudeCommand };
