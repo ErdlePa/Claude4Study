@@ -22,7 +22,11 @@
 
   let panel = null;
   const board = (window.__board = new Board($("board"), {
-    onChange: () => window.api.saveBoard(board.serialize()),
+    onChange: (() => {
+      // serializing and sending the whole board on every tick makes sliders laggy
+      let t = 0;
+      return () => { clearTimeout(t); t = setTimeout(() => window.api.saveBoard(board.serialize()), 250); };
+    })(),
     onSelectionChange: (ids, opts = {}) => {
       const it = ids.length === 1 ? board.items.get(ids[0]) : null;
       if (it?.type === "graph") {

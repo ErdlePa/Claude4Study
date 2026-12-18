@@ -252,8 +252,15 @@
         texEl.innerHTML = t && !r.error ? tex(t) : "";
         texEl.classList.toggle("dim", focused);
         const st = row.querySelector(".gstatus");
-        st.replaceChildren();
         row.classList.toggle("err", !!r.error);
+        // keep the slider being dragged: replacing it would drop the pointer capture
+        const kept = !r.error && r.kind === "define_var" && GraphEngine.classify(e.text).slider && st.querySelector(".gslider");
+        if (kept) {
+          const range = kept.querySelector('input[type="range"]');
+          if (range && +range.value !== r.value && document.activeElement !== range) range.value = r.value;
+          continue;
+        }
+        st.replaceChildren();
         if (r.error) {
           st.append(h("span", { class: "gerr" }, "⚠ " + r.error));
           for (const name of r.missing ?? [])
@@ -272,12 +279,18 @@
       const s = { min: Math.min(-10, val), max: Math.max(10, val), step: 0.1, ...(e.slider ?? {}) };
       const range = h("input", { type: "range", min: s.min, max: s.max, step: s.step, value: val });
       range.addEventListener("pointerdown", () => { this.recorded = false; });
+      // at most one redraw per frame, however fast the input events come
+      let raf = 0;
       range.addEventListener("input", () => {
-        const v = +(+range.value).toFixed(6);
-        const i = r.index;
-        this.setRow(i, { text: `${name} = ${v}` });
-        const inp = this.el.querySelector(`.grow[data-i="${i}"] .gin`);
-        if (inp) inp.value = `${name} = ${v}`;
+        if (raf) return;
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          const v = +(+range.value).toFixed(6);
+          const i = r.index;
+          this.setRow(i, { text: `${name} = ${v}` });
+          const inp = this.el.querySelector(`.grow[data-i="${i}"] .gin`);
+          if (inp) inp.value = `${name} = ${v}`;
+        });
       });
       const bound = (key) => h("input", {
         class: "gbound", type: "number", value: s[key], step: "any", title: key === "min" ? "Minimum" : key === "max" ? "Maximum" : "Step",
