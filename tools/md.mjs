@@ -62,7 +62,8 @@ function graphInput(spec) {
     else if (k === "pi") input.x_pi = true;
     else if (k === "nogrid") input.grid = false;
     else if (k === "panel") panel = true;
-    else throw new Error(`Unknown graph option "${k}" (x, y, z, xl, yl, zl, 3d, az, el, title, w, h, eq, pi, nogrid, panel)`);
+    else if (k === "below") input.sliders_below = true;
+    else throw new Error(`Unknown graph option "${k}" (x, y, z, xl, yl, zl, 3d, az, el, title, w, h, eq, pi, nogrid, panel, below)`);
   }
   return { input, panel };
 }

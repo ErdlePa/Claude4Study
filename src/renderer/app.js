@@ -20,33 +20,39 @@
     actionChain = Promise.resolve();
   }
 
-  let panel = null;
+  let panel = null, sliderBars = null;
   const board = (window.__board = new Board($("board"), {
     onChange: (() => {
       // serializing and sending the whole board on every tick makes sliders laggy
       let t = 0;
-      return () => { clearTimeout(t); t = setTimeout(() => window.api.saveBoard(board.serialize()), 250); };
+      return () => { sliderBars?.sync(); clearTimeout(t); t = setTimeout(() => window.api.saveBoard(board.serialize()), 250); };
     })(),
     onSelectionChange: (ids, opts = {}) => {
       const it = ids.length === 1 ? board.items.get(ids[0]) : null;
+      // The panel opens only via the button next to "move" (or when a new graph is drawn).
       if (it?.type === "graph") {
-        if (opts.refresh && panel.id === it.id) panel.refresh();
-        else panel.open(it.id, { focus: opts.focus });
+        if (panel.id === it.id && !panel.el.classList.contains("hidden")) { if (opts.refresh) panel.refresh(); }
+        else if (opts.focus) panel.open(it.id, { focus: true });
+        else panel?.close();
       } else panel?.close();
+      sliderBars?.sync();
     },
     onToolChange: (t) => {
       document.querySelectorAll("#toolbar .tool").forEach((b) => b.classList.toggle("active", b.dataset.tool === t));
       $("shape-kind").classList.toggle("hidden", t !== "shape");
     },
-    onViewChange: () => panel?.position(),
+    onViewChange: () => { panel?.position(); sliderBars?.sync(); },
+    onOpenPanel: (id) => { if (panel.id === id && !panel.el.classList.contains("hidden")) panel.close(); else panel.open(id); },
   }));
   panel = new GraphPanel(board, $("board-wrap"));
+  sliderBars = new SliderBars(board, $("board-wrap"), () => panel);
 
   // ---------------- boards (several named whiteboards) ----------------
   let current = null; // { id, name }
   function showBoard({ meta, board: data }) {
     interrupt();
     board.load(data);
+    sliderBars?.sync();
     current = meta;
     $("board-name").textContent = meta.name;
     document.title = `${meta.name} – Claude4Study`;
@@ -405,7 +411,7 @@
           view: { x_min: input.x_min ?? -10, x_max: input.x_max ?? 10, y_min: input.y_min ?? -7, y_max: input.y_max ?? 7 },
           equal_axes: !!input.equal_axes,
         };
-        for (const k of ["x_label", "y_label", "z_label", "x_pi", "x_step", "y_step", "title", "legend", "grid", "azimuth", "elevation", "box"]) if (input[k] !== undefined) g[k] = input[k];
+        for (const k of ["x_label", "y_label", "z_label", "x_pi", "x_step", "y_step", "title", "legend", "sliders_below", "grid", "azimuth", "elevation", "box"]) if (input[k] !== undefined) g[k] = input[k];
         if (input.dim === 3) {
           g.dim = 3;
           const d = (k, def) => input[k] ?? def;
@@ -436,14 +442,14 @@
         const view = { ...it.view };
         for (const k of ["x_min", "x_max", "y_min", "y_max", "z_min", "z_max"]) if (input[k] !== undefined) view[k] = input[k];
         patch.view = view;
-        for (const k of ["equal_axes", "x_label", "y_label", "z_label", "title", "x_pi", "legend", "grid", "azimuth", "elevation", "box"]) if (input[k] !== undefined) patch[k] = input[k];
+        for (const k of ["equal_axes", "x_label", "y_label", "z_label", "title", "x_pi", "legend", "sliders_below", "grid", "azimuth", "elevation", "box"]) if (input[k] !== undefined) patch[k] = input[k];
         board.updateItem(it.id, patch, { by: "claude" });
         if (input.fit) {
           const copy = structuredClone(it);
           GraphEngine.fitView(copy);
           board.updateItem(it.id, { view: copy.view, equal_axes: copy.equal_axes }, { by: "claude" });
         }
-        if (input.open_panel) board.select([it.id]);
+        if (input.open_panel) { board.select([it.id]); panel.open(it.id); }
         refreshPanel(it.id);
         const an = input.animate;
         if (an?.variable === "azimuth" || an?.variable === "elevation") {

@@ -89,7 +89,7 @@
   const fmt = (v) => (Math.abs(v) < 1e-9 ? "0" : Math.abs(v) >= 1e4 || Math.abs(v) < 1e-3 ? v.toExponential(1) : +v.toPrecision(4) + "");
 
   class Board {
-    constructor(svg, { onChange, onUserChange, onSelectionChange, onToolChange, onViewChange }) {
+    constructor(svg, { onChange, onUserChange, onSelectionChange, onToolChange, onViewChange, onOpenPanel }) {
       this.svg = svg;
       this.world = svg.querySelector("#world");
       this.gridPattern = svg.querySelector("#grid");
@@ -109,6 +109,7 @@
       this.userChangedSinceTurn = new Set();
       this.camAnim = null;
       this.onSelectionChange = onSelectionChange;
+      this.onOpenPanel = onOpenPanel;
       this.onToolChange = onToolChange;
       this.onViewChange = onViewChange;
       this.selection = new Set();
@@ -882,9 +883,18 @@
         bar.className = "sel-handle move";
         bar.textContent = "⠿ move";
         bar.title = "Move the coordinate system";
-        Object.assign(bar.style, { left: `${sx}px`, top: `${sy - 28}px` });
         bar.addEventListener("pointerdown", (e) => this.#startHandleDrag(e, single, "move"));
-        layer.appendChild(bar);
+        const bars = document.createElement("div");
+        bars.className = "sel-bars";
+        Object.assign(bars.style, { left: `${sx}px`, top: `${sy - 28}px` });
+        bars.appendChild(bar);
+        const rows = document.createElement("div");
+        rows.className = "sel-handle move rows";
+        rows.textContent = "☰ rows";
+        rows.title = "Show or hide the expression panel (formulas, sliders, settings)";
+        rows.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); this.onOpenPanel?.(single.id); });
+        bars.appendChild(rows);
+        layer.appendChild(bars);
       }
     }
     #startHandleDrag(e, it, kind) {

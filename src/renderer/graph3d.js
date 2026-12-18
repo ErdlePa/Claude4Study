@@ -281,7 +281,7 @@
     inner.appendChild(labels);
 
     // legend (as in 2D)
-    if (it.legend !== false || it.title) {
+    if (it.legend === true || it.title) {
       let ly = Y + 8;
       const lx = X + 10, maxW = Math.max(120, W * 0.55);
       if (it.title) {
@@ -289,7 +289,7 @@
         g.appendChild(t.node);
         ly += t.h + 2;
       }
-      if (it.legend !== false) {
+      if (it.legend === true) {
         for (const r of rows.filter((r) => !r.e.hidden && !["empty", "define_var"].includes(r.kind) && !r.error).slice(0, 8)) {
           const tex = r.kind === "note" ? null : GraphEngine.texOf(r.e.text);
           const extra = r.valueText ? `  ${r.valueText}` : "";

@@ -145,7 +145,8 @@ In the ⚙ section of the panel, or as fields of the `graph` / `graph_update` to
 | `x_pi` | label the x axis in multiples of π |
 | `x_step`, `y_step` | fixed tick spacing |
 | `title` | a heading inside the coordinate system (`$math$` allowed) |
-| `legend` | show the rows inside the coordinate system (default on for Claude's, off for yours) |
+| `legend` | show the formulas inside the coordinate system (default off; they are in the panel) |
+| `sliders_below` | show the sliders as a bar below the graph, usable without the panel |
 | `grid` | show the grid |
 
 Each row can also have a `color`, be `hidden`, carry a `label` (shown in the legend and next to points) and a `slider` range `{min, max, step}`.

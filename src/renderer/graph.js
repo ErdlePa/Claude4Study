@@ -1114,7 +1114,7 @@
     }
 
     // legend
-    if (it.legend !== false || it.title) {
+    if (it.legend === true || it.title) {
       let ly = Y + 8;
       const lx = X + 10;
       const maxW = Math.max(120, W * 0.55);
@@ -1123,7 +1123,7 @@
         g.appendChild(t.node);
         ly += t.h + 2;
       }
-      if (it.legend !== false) {
+      if (it.legend === true) {
         const shown = rows.filter((r) => !r.e.hidden && !["empty", "define_var"].includes(r.kind) && !r.error).slice(0, 10);
         for (const r of shown) {
           const tex = r.kind === "note" ? null : texOf(r.e.text);
