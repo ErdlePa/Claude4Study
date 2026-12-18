@@ -116,7 +116,10 @@ const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split(
 // Rough size of a block in world units, to reserve room for the whole answer.
 function estimate(b, input) {
   if (b.kind === "graph") return { w: input.width ?? 640, h: input.height ?? 440 };
-  if (b.kind === "diagram") return { w: 520 * (input.scale ?? 1), h: 380 * (input.scale ?? 1) };
+  if (b.kind === "diagram") {
+    const bar = !input.link && Array.isArray(input.sliders) ? 16 + 20 * input.sliders.length : 0; // its slider bar
+    return { w: 520 * (input.scale ?? 1), h: 380 * (input.scale ?? 1) + bar };
+  }
   const size = input.size ?? 28;
   if (b.kind === "table") {
     const cols = Math.max(...b.rows.map((r) => r.length));

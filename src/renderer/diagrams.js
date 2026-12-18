@@ -1029,9 +1029,18 @@
     const ox = it.x - anchor.x + pad, oy = it.y - anchor.y + pad;
     S.g.setAttribute("transform", `translate(${ox.toFixed(2)} ${oy.toFixed(2)})`);
     it.bbox = { x: ox + minX - pad, y: oy + minY - pad, w: maxX - minX + 2 * pad, h: maxY - minY + 2 * pad };
-    info.set(it, { texts: S.texts, values });
+    // Its own slider bar (graph-ui.js) sits right below the drawing: the box takes its room
+    // too, so placement and overlap checks keep other items clear of it. Not once the
+    // user has moved the bar elsewhere.
+    const bar = !it.link && !Array.isArray(it.bar_offset) ? (it.exprs?.length ?? 0) : 0;
+    const barSpace = bar ? BAR.gap + BAR.pad + BAR.row * bar : 0;
+    if (bar) { it.bbox.h += barSpace; it.bbox.w = Math.max(it.bbox.w, BAR.width); }
+    info.set(it, { texts: S.texts, values, barSpace });
     return S.g;
   }
 
-  window.Diagrams = { render, info, KINDS: Object.keys(KINDS) };
+  // size of a diagram's slider bar at zoom 1 (see .sbar in styles.css)
+  const BAR = { gap: 6, pad: 10, row: 20, width: 260 };
+
+  window.Diagrams = { render, info, KINDS: Object.keys(KINDS), BAR };
 })();
