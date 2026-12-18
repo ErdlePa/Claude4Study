@@ -49,7 +49,7 @@
         <span class="sep"></span>
         <div id="colors"></div>
         <span class="sep"></span>
-        <input id="width" type="range" min="1" max="12" value="3" title="Stiftdicke" />
+        <input id="width" type="range" min="1" max="12" value="3" title="Pen width" />
         <span class="sep"></span>
         <button id="undo" title="Undo (Ctrl+Z)">↶</button>
         <button id="undo-claude" title="Remove Claude's last answer (Alt+Z)">↶<sub>C</sub></button>
@@ -69,15 +69,15 @@
       <button id="board-name" class="floating" title="Open boards (Ctrl+O)"></button>
 
       <div id="chat" class="floating collapsed">
-        <div id="chat-head"><span>💬 Claude <span id="chat-status"></span></span><span id="chat-dot" class="hidden">●</span><button id="chat-toggle" type="button" title="Chat auf-/einklappen (/ oder Strg+K)">▴</button></div>
+        <div id="chat-head"><span>💬 Claude <span id="chat-status"></span></span><span id="chat-dot" class="hidden">●</span><button id="chat-toggle" type="button" title="Expand/collapse chat (/ or Ctrl+K)">▴</button></div>
         <div id="chat-log"></div>
         <form id="chat-form">
-          <textarea id="chat-input" rows="1" autocomplete="off" placeholder="Frag Claude …" title="Enter = senden, Shift+Enter = neue Zeile, / öffnet den Chat"></textarea>
-          <button id="chat-send" type="submit" title="Senden (Enter)">➤</button>
-          <button id="chat-stop" type="button" class="hidden" title="Antwort abbrechen">■</button>
-          <button id="chat-remote" type="button" title="Remote Control: Claude von claude.ai/code oder der Claude-App am Handy steuern">📡</button>
-          <button id="chat-fast" type="button" title="Schnell: schnelleres Modell und weniger Nachdenken. Aus = gründlich">⚡</button>
-          <button id="chat-new" type="button" title="Neues Gespräch">🗋</button>
+          <textarea id="chat-input" rows="1" autocomplete="off" placeholder="Ask Claude …" title="Enter = send, Shift+Enter = new line, / opens the chat"></textarea>
+          <button id="chat-send" type="submit" title="Send (Enter)">➤</button>
+          <button id="chat-stop" type="button" class="hidden" title="Stop the answer">■</button>
+          <button id="chat-remote" type="button" title="Remote Control: drive Claude from claude.ai/code or the Claude app on your phone">📡</button>
+          <button id="chat-fast" type="button" title="Fast: faster model and less thinking. Off = thorough">⚡</button>
+          <button id="chat-new" type="button" title="New conversation">🗋</button>
         </form>
       </div>
 

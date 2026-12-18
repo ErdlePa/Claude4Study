@@ -1,4 +1,4 @@
-// The expression panel ("Unterleiste") of a selected coordinate system, like
+// The expression panel of a selected coordinate system, like
 // Desmos' expression list: rows of expressions with colour, visibility,
 // sliders, errors and values, plus templates, view settings and a symbol pad.
 (function () {
@@ -375,6 +375,7 @@
       this.bars = new Map(); // item id -> { el, sig }
       this.playing = null; // { id, index, timer, btn }
       this.home = new Map(); // item id -> default bar offset [dx, dy] from the item's x, y (world units)
+      this.rowCache = new Map(); // item id -> { key, rows }
     }
     // Where the bar sits, relative to the item's x, y: where the user dragged it (bar_offset),
     // else below the item as it was when the bar first appeared. Fixed, so a moving
@@ -433,6 +434,14 @@
     }
     rowsOf(it) {
       if (!this.hasBar(it)) return [];
+      const key = JSON.stringify(it.exprs);
+      const hit = this.rowCache.get(it.id);
+      if (hit?.key === key) return hit.rows;
+      const rows = this.#rows(it);
+      this.rowCache.set(it.id, { key, rows });
+      return rows;
+    }
+    #rows(it) {
       let results;
       try { results = GraphEngine.analyze(it); } catch { return []; }
       return results
@@ -457,7 +466,7 @@
           bar = { el: h("div", { class: "floating sbar" }), sig };
           bar.el.addEventListener("pointerdown", (e) => e.stopPropagation());
           bar.el.addEventListener("wheel", (e) => e.stopPropagation());
-          bar.el.title = "Ziehen zum Verschieben";
+          bar.el.title = "Drag to move";
           this.makeDraggable(it.id, bar);
           for (const r of rows) bar.el.append(this.buildRow(it.id, r));
           this.container.appendChild(bar.el);
@@ -474,7 +483,7 @@
       for (const [id, bar] of this.bars) if (!seen.has(id)) {
         if (this.playing?.id === id) this.stop();
         bar.el.remove(); this.bars.delete(id);
-        if (!this.board.items.has(id)) this.home.delete(id);
+        if (!this.board.items.has(id)) { this.home.delete(id); this.rowCache.delete(id); }
       }
     }
     // Sets a slider's value; with grow the slider's range widens to take it.
@@ -500,13 +509,13 @@
         if (raf) return;
         raf = requestAnimationFrame(() => { raf = 0; this.setValue(id, r, range.value); });
       });
-      const val = h("span", { class: "sval", "data-i": r.index, title: "Klicken, um einen Wert einzugeben" }, fmt(r.value, 3));
+      const val = h("span", { class: "sval", "data-i": r.index, title: "Click to enter a value" }, fmt(r.value, 3));
       val.addEventListener("click", () => this.editValue(id, r, val));
       const playing = this.playing?.id === id && this.playing.index === r.index;
-      const play = h("button", { class: "splay", title: "Abspielen" }, playing ? "⏸" : "▶");
+      const play = h("button", { class: "splay", title: "Play" }, playing ? "⏸" : "▶");
       play.addEventListener("click", () => this.toggle(id, r, play));
       if (playing) this.playing.btn = play;
-      return h("div", { class: "srow" }, h("span", { class: "sgrip", title: "Ziehen zum Verschieben" }, "⠿"), h("span", { class: "sname" }, r.name), range, val, play);
+      return h("div", { class: "srow" }, h("span", { class: "sgrip", title: "Drag to move" }, "⠿"), h("span", { class: "sname" }, r.name), range, val, play);
     }
     // A click on the number turns it into an input: Enter or leaving it sets the value
     // (any expression, e.g. pi/4), Esc cancels.

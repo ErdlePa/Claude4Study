@@ -65,15 +65,15 @@ function startControlServer({ userDataDir, getWin, runAction, boards }) {
     if (req.method === "GET" && url.pathname === "/state") {
       const brief = !!url.searchParams.get("brief");
       const { mode, board } = JSON.parse(await win.webContents.executeJavaScript(`JSON.stringify({ mode: window.__mode, board: window.__board.summarize({ brief: ${brief} }) })`));
-      return { mode, whiteboard: boards.current().meta, board };
+      return { mode, whiteboard: boards.currentMeta(), board };
     }
     if (req.method === "GET" && url.pathname === "/mode") {
       return { mode: await win.webContents.executeJavaScript("window.__mode") };
     }
     // Whiteboards: list, open (by id or name), create, rename.
     if (req.method === "GET" && url.pathname === "/boards") {
-      const cur = boards.current().meta.id;
-      return { boards: boards.list().map(({ thumb, ...b }) => ({ ...b, current: b.id === cur || undefined, updated: new Date(b.updated).toISOString() })) };
+      const cur = boards.currentMeta().id;
+      return { boards: boards.list({ thumbs: false }).map(({ thumb, ...b }) => ({ ...b, current: b.id === cur || undefined, updated: new Date(b.updated).toISOString() })) };
     }
     if (req.method === "POST" && ["/boards/open", "/boards/new", "/boards/rename", "/boards/delete"].includes(url.pathname)) {
       await runAction({ tool: "thumbnail", input: {} });
@@ -136,7 +136,7 @@ function startControlServer({ userDataDir, getWin, runAction, boards }) {
             results.push({ ...head, error: `No whiteboard matches "${input.from_board}"` });
             continue;
           }
-          if (src.id !== boards.current().meta.id) input = { ...input, from_items: boards.load(src.id).board?.items ?? [] };
+          if (src.id !== boards.currentMeta().id) input = { ...input, from_items: boards.load(src.id).board?.items ?? [] };
         }
         const res = await runAction({ tool: a.tool, input, fast: !!(body.fast || a.fast) });
         if (res?.id) {

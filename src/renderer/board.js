@@ -126,7 +126,8 @@
       this.#bindInput();
       this.applyCamera();
       // Math fonts load lazily; re-measure text once they arrive so nothing gets clipped.
-      document.fonts.addEventListener("loadingdone", () => this.remeasureText());
+      let fontTimer = 0;
+      document.fonts.addEventListener("loadingdone", () => { clearTimeout(fontTimer); fontTimer = setTimeout(() => this.remeasureText(), 60); });
       new ResizeObserver(() => this.applyCamera()).observe(svg);
     }
 
@@ -385,6 +386,7 @@
       this.items.clear();
       this.els.clear();
       this.held.clear();
+      this.userChangedSinceTurn.clear();
       this.undoStack = [];
       this.seq = { u: 0, c: 0, g: 0 };
       this.cam = { x: -100, y: -100, z: 1 };
@@ -807,6 +809,8 @@
       const v = this.viewRect();
       const rb = (b) => [r1(b.x), r1(b.y), r1(b.w), r1(b.h)];
       const entries = [];
+      // The brief state lists only what is in view, new or selected: skip the work for the rest.
+      let skipped = 0;
       for (const c of this.inkClusters()) {
         const fresh = c.ids.some((id) => this.userChangedSinceTurn.has(id));
         const e = { by: "student", type: "handwriting", strokes: c.ids.length, ids: c.ids.length <= 12 ? c.ids : `${c.ids[0]}…(${c.ids.length})`, bbox: rb(c.bbox), new: fresh || undefined };
@@ -817,6 +821,7 @@
       }
       for (const it of this.items.values()) {
         if (it.by === "user" && it.type === "stroke") continue;
+        if (brief && !intersects(it.bbox, v) && !this.selection.has(it.id) && !(it.by === "user" && this.userChangedSinceTurn.has(it.id))) { skipped++; continue; }
         const e = { id: it.id, by: it.by === "user" ? "student" : "you", type: it.type === "shape" ? it.kind : it.type, bbox: rb(it.bbox) };
         if (it.text) e.text = it.text.length > 120 ? it.text.slice(0, 117) + "…" : it.text;
         if (it.type === "plot") e.functions = it.functions.map((f) => f.expr);
@@ -854,7 +859,9 @@
           if (o.expressions) o.expressions = o.expressions.map((x) => x.text + (x.error ? `  ⚠ ${x.error}` : ""));
           return o;
         });
-        return { view: rb(v), zoom: +this.cam.z.toFixed(3), free_spot_600x400: this.findFreeSpot(600, 400), item_count: entries.length, items_in_view: short };
+        // "new" means new since Claude last looked: the brief state goes with each question.
+        this.userChangedSinceTurn.clear();
+        return { view: rb(v), zoom: +this.cam.z.toFixed(3), free_spot_600x400: this.findFreeSpot(600, 400), item_count: entries.length + skipped, items_in_view: short };
       }
       // Keep the payload small: prefer things in view and newest items.
       let list = entries;

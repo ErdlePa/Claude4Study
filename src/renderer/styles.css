@@ -80,7 +80,7 @@ body.capturing #selection-layer { visibility: hidden; }
 .rt-table th { font-weight: 700; background: rgba(255,255,255,.06); }
 .rt-table td { border-color: rgba(242,242,242,.45); }
 
-/* graph panel ("Unterleiste") */
+/* graph panel */
 .gpanel { width: 330px; display: flex; flex-direction: column; overflow: hidden; z-index: 5; }
 .ghead { display: flex; align-items: center; gap: 2px; padding: 6px 6px 6px 10px; border-bottom: 1px solid #3a3e46; }
 .gtitle { flex: 1; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

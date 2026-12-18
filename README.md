@@ -1,6 +1,6 @@
 # Claude4Study
 
-**An infinite whiteboard that [Claude Code](https://claude.com/claude-code) draws on.** Ask Claude a question in Claude Code, in any language, and it answers on the board the way a tutor would at a blackboard: it writes formulas with LaTeX, puts Desmos-like graphs and tables on the board, points at things and moves your view to what it is explaining. You write and draw on the same board, and Claude can see your handwriting.
+**An infinite whiteboard that [Claude Code](https://claude.com/claude-code) draws on.** Ask Claude a question in the app's own chat panel or in Claude Code, in any language, and it answers on the board the way a tutor would at a blackboard: it writes formulas with LaTeX, puts Desmos-like graphs and tables on the board, points at things and moves your view to what it is explaining. You write and draw on the same board, and Claude can see your handwriting.
 
 Use it to **study** (Claude explains) or to **teach** (you tutor someone, and Claude quietly puts the equations, graphs and tools you ask for on the board).
 
@@ -17,18 +17,21 @@ Use it to **study** (Claude explains) or to **teach** (you tutor someone, and Cl
 - ✏️ **Whiteboard tools:** pen, highlighter, eraser, text with live LaTeX preview, shapes and arrows, tables, numbered pins, and select/move/resize.
 - 🧮 **Accurate numbers:** Claude checks results with a built-in calculator (derivatives, integrals, roots, extrema, limits, Taylor series, units, physical constants, matrices) before it writes them down.
 - 🗂️ **Several boards:** every board saves automatically, and you can reopen old ones from a list with previews. Claude can copy an answer from another board, redraw an answer in place, and tidy up overlapping answers.
-- 🔒 **Local:** the app makes no network calls and has no API key. Claude Code drives it through a local interface on `127.0.0.1` that is protected by a token.
+- 💬 **Built-in chat:** a small chat panel (bottom right, `/` or Ctrl+K) runs Claude Code inside the app with your own `claude login`, so you don't need a second window. ⚡ switches to a faster mode, and each chat answer links to the drawings it made.
+- 📡 **Remote Control:** start sessions from claude.ai/code or the Claude mobile app; they run in this folder on your PC and draw on the open board.
+- 🔒 **No API key:** everything goes through your Claude subscription via Claude Code. The board itself makes no network calls; Claude Code drives it through a local interface on `127.0.0.1` that is protected by a token.
 
 ## How it works
 
 ```
- You ──chat──▶ Claude Code (desktop app, CLI or IDE)
-                    │  node tools/board.mjs state / shot / do …
-                    ▼
-            Claude4Study app (Electron)  ◀──pen, mouse── You
+ You ── chat panel in the app ───────────┐
+ You ── Claude Code (CLI, desktop, IDE) ─┼──▶ Claude Code session in this folder
+ You ── claude.ai/code or phone (📡) ────┘              │ whiteboard MCP tools
+                                                        ▼
+                          Claude4Study app (Electron) ◀── pen, mouse ── You
 ```
 
-The app is only the board. All conversation happens in Claude Code, so it works with your existing Claude subscription and in whatever language you write. When you open Claude Code in this folder, it picks up three things:
+The app is the board plus a small chat panel. The panel starts a normal `claude` CLI process in this folder (stream-json, your own `claude login`, no API key), so it behaves exactly like a terminal session, and you can still chat from a terminal or the Claude desktop app instead. It works with your existing Claude subscription and in whatever language you write. Every Claude Code session in this folder picks up:
 
 - the **whiteboard MCP server** ([.mcp.json](.mcp.json), [tools/mcp-server.mjs](tools/mcp-server.mjs)), which gives Claude the board tools (`board_do`, `graph`, `write`, `board_screenshot`, …) directly
 - **compact answers** (`board_md`, [tools/md.mjs](tools/md.mjs)): Claude writes a whole answer as a few lines of markdown-like text (headings, formulas, results, tables, graphs, columns), which the board lays out and animates while Claude carries on
@@ -38,8 +41,8 @@ The app is only the board. All conversation happens in Claude Code, so it works 
 ## Requirements
 
 - [Node.js](https://nodejs.org) 20 or newer
-- [Claude Code](https://claude.com/claude-code): the Claude desktop app (Code tab), the CLI, or an IDE extension
-- Windows, macOS or Linux (developed and tested on Windows)
+- [Claude Code](https://claude.com/claude-code), signed in with `claude login`. The in-app chat and Remote Control need the `claude` CLI on your `PATH`; otherwise you can use the Claude desktop app (Code tab) or an IDE extension
+- Windows, macOS or Linux
 
 ## Getting started
 
@@ -50,7 +53,7 @@ npm install
 npm start
 ```
 
-The whiteboard window opens. Then open **Claude Code in the same folder** (`claude` in a terminal, or pick the folder in the Claude desktop app) and ask something, for example:
+The whiteboard window opens. Open the chat panel at the bottom right (or press `/`) and ask something. You can also open **Claude Code in the same folder** (`claude` in a terminal, or pick the folder in the Claude desktop app) and ask there. For example:
 
 > Explain what a derivative is, on the whiteboard.
 >
@@ -60,7 +63,7 @@ The whiteboard window opens. Then open **Claude Code in the same folder** (`clau
 >
 > Open the board about Fourier series from yesterday.
 
-The app must be running while Claude draws. The first time, Claude Code asks you to approve the project's `whiteboard` MCP server; after that, the board tools run without prompts. If the tools don't show up, run `/mcp` in Claude Code, or restart the session in this folder.
+The app must be running while Claude draws. If the chat panel says you are not signed in, click **Sign in with claude.ai**. The first time, Claude Code asks you to approve the project's `whiteboard` MCP server; after that, the board tools run without prompts. If the tools don't show up, run `/mcp` in Claude Code, or restart the session in this folder.
 
 ## Using the board
 
@@ -78,7 +81,9 @@ The app must be running while Claude draws. The first time, Claude Code asks you
 | Undo | Ctrl+Z |
 | Take back Claude's last answer | ↶C or Alt+Z (Ctrl+Z brings it back) |
 | Boards | 📂 or Ctrl+O, or click the board name at the bottom left: open, rename or delete boards (deleted boards go to the Recycle Bin). 🗋 starts a new board |
-| Stop Claude | Esc stops whatever Claude is still drawing |
+| Stop Claude | Esc stops whatever Claude is still drawing; ■ in the chat stops the answer |
+| Chat | `/` or Ctrl+K opens the chat panel, Esc goes back to the board. Enter sends, Shift+Enter adds a line, ↑/↓ recall earlier questions |
+| Step-by-step answers | Next ▶ or `N` shows the next step, ◀ or Shift+N goes back, 🎥 lets the camera follow |
 | Study / Teach | The switch in the toolbar (see below) |
 
 ### Coordinate systems
@@ -99,6 +104,17 @@ Select a coordinate system to open its panel. Type one expression per row, for e
 | `y = x^2 {0 <= x <= 2}` | restrictions |
 
 ＋ inserts templates, ⚙ sets the axis ranges, axis names, 1:1 scaling and ticks in steps of π, and ⤢ fits the view to the curves. Inside a selected system, the wheel zooms and dragging pans. Click a row's colour dot to hide the row, or right-click it to change the colour. The full syntax is in [docs/graphs.md](docs/graphs.md).
+
+### Chat panel
+
+| Button | What it does |
+|---|---|
+| ⚡ | Fast mode: a faster model with less thinking. Off = thorough |
+| 📡 | Remote Control: start or stop `claude remote-control`, so sessions from claude.ai/code or the Claude mobile app run on this PC and draw on the board |
+| 🗋 | New conversation |
+| ■ | Stop the current answer |
+
+Questions you send while Claude is still answering wait in a queue. Click a chat answer to jump to what it drew.
 
 ### Study mode and teach mode
 
