@@ -51,6 +51,7 @@ function startClaude({ send, sessionsFile }) {
   let sessionId = null;
   let streamed = false;
   let disposed = false, procFast = false;
+  let err = ""; // the end of stderr, shown when the process dies during an answer
   let fast = false; // fast mode: faster model and less thinking
 
   const emit = (msg) => send(msg);
@@ -76,6 +77,7 @@ function startClaude({ send, sessionsFile }) {
       return false;
     }
     const mine = proc;
+    err = "";
     mine.stdin.on("error", () => {});
     mine.stdout.setEncoding("utf8");
     mine.stdout.on("data", (chunk) => {
@@ -88,9 +90,8 @@ function startClaude({ send, sessionsFile }) {
         if (line) handle(line);
       }
     });
-    let err = "";
     mine.stderr.setEncoding("utf8");
-    mine.stderr.on("data", (d) => (err = (err + d).slice(-2000)));
+    mine.stderr.on("data", (d) => { if (proc === mine) err = (err + d).slice(-2000); });
     mine.on("error", (e) => {
       if (proc !== mine) return;
       emit({ type: "error", text: e.code === "ENOENT" ? "`claude` was not found. Install Claude Code and run `claude login`." : String(e.message) });
@@ -127,6 +128,7 @@ function startClaude({ send, sessionsFile }) {
       else if (ev.type === "message_start") emit({ type: "turn" });
     } else if (m.type === "result") {
       busy = false;
+      err = ""; // this answer is over: its warnings don't belong to the next one
       if (!streamed && !m.is_error && m.result) emit({ type: "text", text: m.result });
       streamed = false;
       if (m.is_error) emit(needsLoginText(m.result) ? { type: "login", text: m.result } : { type: "error", text: m.result || "Error" });
@@ -139,6 +141,7 @@ function startClaude({ send, sessionsFile }) {
     ask(text) {
       if (!ensure()) return;
       busy = true;
+      streamed = false; // a stopped answer may have left it set
       proc.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: text } }) + "\n");
     },
     // Stop the current answer; the next question starts a fresh process that resumes the session.

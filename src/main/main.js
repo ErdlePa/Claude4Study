@@ -49,6 +49,7 @@ function createWindow() {
 // ---------- saving ----------
 let saveTimer = null;
 let pending = null; // { id, board }
+let quitting = false; // then saves are written at once
 function flushSave() {
   clearTimeout(saveTimer);
   if (!pending) return;
@@ -60,16 +61,21 @@ function flushSave() {
     console.error("save:", e);
   }
 }
-ipcMain.on("board-save", (_e, board) => {
-  pending = { id: store.currentId, board };
+// The renderer names the board it saves: a save that was on its way while another board
+// was opened must not land in the new one.
+ipcMain.on("board-save", (_e, { id, board }) => {
+  if (pending && pending.id !== id) flushSave();
+  pending = { id, board };
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(flushSave, 800);
+  if (quitting) flushSave();
+  else saveTimer = setTimeout(flushSave, 800);
 });
 
 // ---------- boards ----------
 const boards = {
-  list: () => store.list(),
+  list: (o) => store.list(o),
   current: () => store.load(store.currentId),
+  currentMeta: () => store.info(store.currentId),
   find: (key) => store.find(key),
   load: (id) => store.load(id),
   open(id) {
@@ -174,6 +180,7 @@ app.whenReady().then(() => {
 });
 
 app.on("before-quit", () => {
+  quitting = true;
   stopControl?.();
   claude?.dispose();
   remote?.dispose();

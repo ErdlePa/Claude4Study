@@ -21,12 +21,12 @@
   }
 
   let panel = null, sliderBars = null;
+  let current = null; // { id, name } of the open board
+  // Serializing and sending the whole board on every tick makes sliders laggy: wait a moment.
+  let saveTimer = 0;
+  const saveNow = () => { clearTimeout(saveTimer); saveTimer = 0; if (current) window.api.saveBoard(current.id, board.serialize()); };
   const board = (window.__board = new Board($("board"), {
-    onChange: (() => {
-      // serializing and sending the whole board on every tick makes sliders laggy
-      let t = 0;
-      return () => { sliderBars?.sync(); clearTimeout(t); t = setTimeout(() => window.api.saveBoard(board.serialize()), 250); };
-    })(),
+    onChange: () => { sliderBars?.sync(); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 250); },
     onSelectionChange: (ids, opts = {}) => {
       const it = ids.length === 1 ? board.items.get(ids[0]) : null;
       // The panel opens only via the button next to "move" (or when a new graph is drawn).
@@ -49,8 +49,9 @@
   sliderBars = new SliderBars(board, $("board-wrap"), () => panel);
 
   // ---------------- boards (several named whiteboards) ----------------
-  let current = null; // { id, name }
+  window.addEventListener("beforeunload", () => { if (saveTimer) saveNow(); });
   function showBoard({ meta, board: data }) {
+    if (saveTimer) saveNow(); // the last changes of the board that is being left
     interrupt();
     board.load(data);
     sliderBars?.sync();

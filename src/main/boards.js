@@ -11,6 +11,7 @@ const stamp = (t = Date.now()) =>
 class BoardStore {
   constructor(dir, { trash }) {
     this.dir = dir;
+    this.heads = new Map(); // id -> { id, name, created, updated, items }
     this.trash = trash;
     fs.mkdirSync(dir, { recursive: true });
     this.meta = this.#read(path.join(dir, "meta.json")) ?? {};
@@ -30,6 +31,23 @@ class BoardStore {
   #write(f, data) {
     fs.writeFileSync(f + ".tmp", JSON.stringify(data));
     fs.renameSync(f + ".tmp", f);
+    if (data?.id && f === this.file(data.id)) this.heads.set(data.id, BoardStore.#head(data));
+  }
+  static #head(d) { return { id: d.id, name: d.name, created: d.created, updated: d.updated, items: d.board?.items?.length ?? 0 }; }
+  // The header of a board, read from its file only the first time.
+  #headOf(id) {
+    if (!this.heads.has(id)) {
+      const d = this.#read(this.file(id));
+      if (!d?.id) return null;
+      this.heads.set(id, BoardStore.#head(d));
+    }
+    return this.heads.get(id);
+  }
+  info(id) {
+    const h = this.#headOf(id);
+    if (!h) throw new Error(`No board with id ${id}`);
+    const { items, ...meta } = h;
+    return meta;
   }
   #newId() {
     let id;
@@ -51,15 +69,16 @@ class BoardStore {
     }
   }
 
-  list() {
+  // thumbs: false skips the preview pictures (finding a board doesn't need them).
+  list({ thumbs = true } = {}) {
     return fs.readdirSync(this.dir)
       .filter((f) => f.endsWith(".json") && f !== "meta.json")
-      .map((f) => this.#read(path.join(this.dir, f)))
-      .filter((d) => d?.id)
-      .map((d) => {
+      .map((f) => this.#headOf(f.slice(0, -5)))
+      .filter(Boolean)
+      .map((h) => {
         let thumb = null;
-        try { thumb = "data:image/png;base64," + fs.readFileSync(this.thumbFile(d.id)).toString("base64"); } catch {}
-        return { id: d.id, name: d.name, created: d.created, updated: d.updated, items: d.board?.items?.length ?? 0, thumb };
+        if (thumbs) try { thumb = "data:image/png;base64," + fs.readFileSync(this.thumbFile(h.id)).toString("base64"); } catch {}
+        return { ...h, thumb };
       })
       .sort((a, b) => b.updated - a.updated);
   }
@@ -69,9 +88,10 @@ class BoardStore {
     return { meta: { id: d.id, name: d.name, created: d.created, updated: d.updated }, board: d.board };
   }
   save(id, board) {
-    const d = this.#read(this.file(id));
-    if (!d) return;
-    this.#write(this.file(id), { ...d, board, updated: Date.now() });
+    const h = this.#headOf(id);
+    if (!h || !fs.existsSync(this.file(id))) return; // deleted meanwhile: don't bring it back
+    const { items, ...meta } = h;
+    this.#write(this.file(id), { ...meta, board, updated: Date.now() });
   }
   create(name) {
     const id = this.#newId(), t = Date.now();
@@ -84,6 +104,7 @@ class BoardStore {
     this.#write(this.file(id), { ...d, name: String(name).trim() || d.name });
   }
   async remove(id) {
+    this.heads.delete(id);
     for (const f of [this.file(id), this.thumbFile(id)]) if (fs.existsSync(f)) await this.trash(f);
   }
   setCurrent(id) {
@@ -96,7 +117,7 @@ class BoardStore {
   }
   // An id, or a (part of a) name.
   find(key) {
-    const list = this.list();
+    const list = this.list({ thumbs: false });
     const k = String(key).toLowerCase();
     return list.find((b) => b.id === key) ?? list.find((b) => b.name.toLowerCase() === k) ?? list.find((b) => b.name.toLowerCase().includes(k));
   }

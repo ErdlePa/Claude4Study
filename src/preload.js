@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("api", {
-  saveBoard: (board) => ipcRenderer.send("board-save", board),
+  saveBoard: (id, board) => ipcRenderer.send("board-save", { id, board }),
   capture: (rect, maxW) => ipcRenderer.invoke("capture", rect, maxW),
 
   currentBoard: () => ipcRenderer.invoke("board-current"),
