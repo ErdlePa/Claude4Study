@@ -5,6 +5,18 @@
   const log = $("chat-log"), input = $("chat-input"), form = $("chat-form");
   let current = null, busy = false, lastAsk = "", retry = null, loginBox = null;
 
+  // Collapsed by default; the choice is remembered.
+  const chat = $("chat");
+  const setCollapsed = (c) => {
+    chat.classList.toggle("collapsed", c);
+    $("chat-toggle").textContent = c ? "▴" : "▾";
+    if (!c) { $("chat-dot").classList.add("hidden"); log.scrollTop = log.scrollHeight; input.focus(); }
+    try { localStorage.setItem("chat-open", c ? "0" : "1"); } catch {}
+  };
+  $("chat-toggle").onclick = () => setCollapsed(!chat.classList.contains("collapsed"));
+  $("chat-head").onclick = (e) => { if (e.target.id !== "chat-toggle") $("chat-toggle").click(); };
+  setCollapsed(localStorage.getItem("chat-open") !== "1");
+
   const setBusy = (b) => {
     busy = b;
     $("chat-send").classList.toggle("hidden", b);
@@ -16,6 +28,7 @@
     d.className = "msg " + cls;
     d.textContent = text;
     log.appendChild(d);
+    if (chat.classList.contains("collapsed") && cls !== "me") $("chat-dot").classList.remove("hidden");
     log.scrollTop = log.scrollHeight;
     return d;
   };
@@ -41,6 +54,7 @@
   function offerLogin(after) {
     retry = after || retry;
     if (loginBox) return;
+    setCollapsed(false);
     loginBox = add("error", "Du bist bei Claude nicht angemeldet.");
     const b = document.createElement("button");
     b.textContent = "Mit claude.ai anmelden";

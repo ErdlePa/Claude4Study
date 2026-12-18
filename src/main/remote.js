@@ -19,14 +19,18 @@ function startRemote({ send }) {
     proc = spawn(cmd, ["remote-control", "--name", "Claude4Study"], { cwd: PROJECT_DIR, shell, windowsHide: true });
     const mine = proc;
     emit("starting", "Remote Control startet …");
-    let last = "";
+    let last = "", confirmed = false;
     const onData = (d) => {
       const lines = strip(String(d)).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
       if (!lines.length) return;
       last = lines.slice(-4).join("\n");
       const url = last.match(/https:\/\/\S+/);
       if (/must be logged in|not logged in|auth login/i.test(last)) { stop(); emit("login", last); return; }
-      emit("on", url ? url[0] : last);
+      if (/\(y\/n\)/i.test(last)) { try { mine.stdin.write("y\n"); } catch {} }
+      if (!confirmed && /\(y\/n\)|Remote Control (is )?(active|enabled|connected)|keeps running on this machine/i.test(last)) {
+        confirmed = true;
+        emit("on", "✅ Remote Control ist aktiv. Öffne den Code-Tab in der Claude-App oder claude.ai/code und wähle diesen PC.");
+      }
     };
     mine.stdout.on("data", onData);
     mine.stderr.on("data", onData);

@@ -68,7 +68,8 @@
       <div id="zoom-indicator" class="floating">100%</div>
       <button id="board-name" class="floating" title="Open boards (Ctrl+O)"></button>
 
-      <div id="chat" class="floating">
+      <div id="chat" class="floating collapsed">
+        <div id="chat-head"><span>💬 Claude</span><span id="chat-dot" class="hidden">●</span><button id="chat-toggle" type="button" title="Chat auf-/einklappen">▴</button></div>
         <div id="chat-log"></div>
         <form id="chat-form">
           <input id="chat-input" type="text" autocomplete="off" placeholder="Frag Claude …" />
