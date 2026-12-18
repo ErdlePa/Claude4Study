@@ -183,6 +183,7 @@ body.teach #board-wrap { box-shadow: inset 0 0 0 2px rgba(201,100,66,.45); }
 #chat.busy #chat-status::before { content: "●"; color: #4aa3ff; margin-right: 4px; animation: chat-pulse 1s ease-in-out infinite; }
 @keyframes chat-pulse { 50% { opacity: .2; } }
 #chat .msg.queued { opacity: .55; font-style: italic; }
+#chat .msg.dropped { opacity: .55; text-decoration: line-through; }
 #chat .msg.linked { cursor: pointer; }
 #chat .msg.linked:hover { outline: 1px solid #4aa3ff; }
 #chat-form button { background: #3a3e46; color: inherit; border: 0; border-radius: 8px; padding: 0 9px; cursor: pointer; }

@@ -89,8 +89,13 @@
     setBusy(true);
     window.api.chatAsk(text);
   }
-  $("chat-stop").onclick = () => window.api.chatStop();
-  $("chat-new").onclick = () => { queue = []; window.api.chatNew(); log.textContent = ""; current = null; setBusy(false); };
+  // Questions waiting behind a stopped or failed answer are not sent on their own.
+  function dropQueue() {
+    for (const q of queue) { q.m.classList.remove("queued"); q.m.classList.add("dropped"); q.m.title = "Nicht gesendet"; }
+    queue = [];
+  }
+  $("chat-stop").onclick = () => { dropQueue(); window.api.chatStop(); };
+  $("chat-new").onclick = () => { dropQueue(); window.api.chatNew(); log.textContent = ""; current = null; setBusy(false); };
   for (const ev of ["wheel", "pointerdown", "keydown"]) $("chat").addEventListener(ev, (e) => e.stopPropagation());
 
   // Fast mode (remembered); the setting is sent before the process is prewarmed.
@@ -151,7 +156,7 @@
       setStatus(label + " …");
       if (!toolLine) { toolLine = add("tool", "✎ " + label); toolLine.labels = [label]; }
       else if (toolLine.labels.at(-1) !== label) { toolLine.labels.push(label); toolLine.textContent = "✎ " + toolLine.labels.join(" · "); }
-    } else if (m.type === "login") { setBusy(false); offerLogin(lastAsk ? "chat" : retry); }
+    } else if (m.type === "login") { setBusy(false); dropQueue(); offerLogin(lastAsk ? "chat" : retry); }
     else if (m.type === "error") add("error", m.text);
     else if (m.type === "done") {
       setBusy(false); current = null; toolLine = null;
