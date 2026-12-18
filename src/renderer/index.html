@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:;" />
+  <title>Claude4Study</title>
+  <link rel="stylesheet" href="../../node_modules/katex/dist/katex.min.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <main id="board-wrap">
+      <svg id="board" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <pattern id="grid" patternUnits="userSpaceOnUse" width="40" height="40">
+            <circle cx="1" cy="1" r="1" fill="#3a3e46"></circle>
+          </pattern>
+          <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6"
+                  orient="auto-start-reverse" markerUnits="strokeWidth">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke"></path>
+          </marker>
+          <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="4" result="b"></feGaussianBlur>
+            <feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+          </filter>
+        </defs>
+        <rect id="grid-rect" x="0" y="0" width="100%" height="100%" fill="url(#grid)"></rect>
+        <g id="world"></g>
+        <g id="overlay"></g>
+      </svg>
+
+      <div id="toolbar" class="floating">
+        <button data-tool="select" class="tool" title="Select (V): click or drag a frame, drag to move, corner = resize, Del = delete, double-click = edit text">⬚</button>
+        <button data-tool="pen" class="tool active" title="Pen (P)">✏️</button>
+        <button data-tool="highlighter" class="tool" title="Highlighter (H)">🖍️</button>
+        <button data-tool="eraser" class="tool" title="Eraser (E)">🧽</button>
+        <button data-tool="text" class="tool" title="Text – supports $math$ (T)">T</button>
+        <button data-tool="shape" class="tool" title="Shapes (L): line, arrow, rectangle, ellipse – Shift snaps">↗</button>
+        <select id="shape-kind" class="hidden" title="Shape">
+          <option value="arrow">Arrow</option><option value="line">Line</option><option value="double_arrow">Double arrow</option>
+          <option value="rect">Rectangle</option><option value="ellipse">Ellipse</option>
+        </select>
+        <button data-tool="graph" class="tool" title="Coordinate system (G): drag a rectangle or click">📈</button>
+        <button data-tool="table" class="tool" title="Table (B): separate cells with |, first row = header">▦</button>
+        <button data-tool="pin" class="tool" title="Numbered pin (Q) – e.g. &quot;look at pin 2&quot;">📍</button>
+        <button data-tool="pan" class="tool" title="Pan the board (Space / right-drag)">✋</button>
+        <span class="sep"></span>
+        <div id="colors"></div>
+        <span class="sep"></span>
+        <input id="width" type="range" min="1" max="12" value="3" title="Stiftdicke" />
+        <span class="sep"></span>
+        <button id="undo" title="Undo (Ctrl+Z)">↶</button>
+        <button id="fit" title="Show everything (F)">⤢</button>
+        <button id="new-board" title="New board">🗋</button>
+        <button id="boards-button" title="Open boards (Ctrl+O)">📂</button>
+        <span class="sep"></span>
+        <label id="mode-switch" title="Study: Claude explains. Teach: Claude only draws what you ask for, without comments (for tutoring).">
+          <span class="mode-label study">Study</span>
+          <input type="checkbox" id="mode-toggle" />
+          <span class="mode-track"><span class="mode-knob"></span></span>
+          <span class="mode-label teach">Teach</span>
+        </label>
+      </div>
+
+      <div id="zoom-indicator" class="floating">100%</div>
+      <button id="board-name" class="floating" title="Open boards (Ctrl+O)"></button>
+
+      <div id="selection-layer"></div>
+      <div id="text-editor-layer"></div>
+    </main>
+
+  </div>
+
+  <div id="boards" class="hidden">
+    <div class="boards-dialog">
+      <header>
+        <h2>Boards</h2>
+        <button id="boards-new" class="primary">＋ New board</button>
+        <button id="boards-close" title="Close (Esc)">✕</button>
+      </header>
+      <div id="boards-grid"></div>
+    </div>
+  </div>
+
+  <div id="measure" aria-hidden="true"></div>
+
+  <script src="../../node_modules/katex/dist/katex.min.js"></script>
+  <script src="../../node_modules/mathjs/lib/browser/math.js"></script>
+  <script src="richtext.js"></script>
+  <script src="graph.js"></script>
+  <script src="board.js"></script>
+  <script src="graph-ui.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

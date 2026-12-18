@@ -1,0 +1,99 @@
+# The control interface: `tools/board.mjs`
+
+Claude Code (or any script on the same computer) controls the running app through a small HTTP server. The server listens on `127.0.0.1` only, refuses requests from web pages (any request with an `Origin` header), and requires a random token that changes on every start. The app writes the port and token to `control.json` in its data folder. `tools/board.mjs` reads that file and wraps everything in commands.
+
+## Commands
+
+```bash
+node tools/board.mjs state                # mode, open board, view, all items (ids, bounding boxes), free space
+node tools/board.mjs mode                 # "study" or "teach"
+node tools/board.mjs shot                 # screenshot of the user's view → prints a PNG path
+node tools/board.mjs shot X Y W H         # move the view to that world region first
+node tools/board.mjs shot --ui            # the whole window, with toolbar and panels
+node tools/board.mjs do actions.json      # run a list of actions in order
+node tools/board.mjs do --fast FILE       # the same without drawing animations
+node tools/board.mjs do -                 # read the actions from stdin
+node tools/board.mjs calc "EXPR; EXPR"    # calculator (see below)
+node tools/board.mjs boards               # list saved boards, newest first
+node tools/board.mjs open NAME|ID         # open a board (part of the name is enough)
+node tools/board.mjs new [NAME]           # start a new board
+node tools/board.mjs rename NAME|ID NEW   # rename a board
+node tools/board.mjs delete ID            # move a board to the Recycle Bin (exact id)
+```
+
+Everything prints JSON. Screenshots are saved in `<data folder>/shots/`; only the last 30 are kept.
+
+## Coordinates
+
+The board is an infinite plane in world units. x grows to the right and y grows **downward**. At 100 % zoom, one world unit is one screen pixel. `state` reports the user's current view as `[x, y, width, height]`, the bounding box of all content, and suggested free space (`right_of_everything`, `below_everything`). Every drawing action returns the new item's `id` and `bbox`, so the next item can be placed without overlaps. You can also place items relative to others (see Placement).
+
+## Actions
+
+`do` takes a JSON array:
+
+```json
+[
+  { "tool": "write", "input": { "text": "Derivative", "x": 0, "y": 0, "size": 44, "color": "yellow" } },
+  { "tool": "write", "input": { "text": "$$f'(x_0) = \\lim_{h \\to 0} \\frac{f(x_0+h)-f(x_0)}{h}$$", "below": "c1" } },
+  { "tool": "graph", "input": { "right_of": "c2", "expressions": ["f(x) = x^2", "tangent(f, 1)"], "x_min": -1, "x_max": 3 } },
+  { "tool": "show", "input": { "ids": ["c1", "c2", "c3"] } }
+]
+```
+
+The actions run in order and the results come back in the same order. An action with invalid input returns an `error` and the rest still run. Esc in the app interrupts the rest.
+
+Colours: `white`, `yellow`, `orange`, `red`, `pink`, `purple`, `blue`, `cyan`, `green`, `gray`, or a hex code.
+
+| Tool | Input | Result |
+|---|---|---|
+| `write` | `text` (`$…$` and `$$…$$` LaTeX, `\n` line breaks), position, `size` (default 28), `color`, `max_width` (default 900) | `id`, `bbox` |
+| `table` | `rows` (array of arrays of cells; `$math$` allowed), position, `size` (24), `color`, `header` (first row bold, default true) | `id`, `bbox` |
+| `draw_shape` | `kind` (`line`, `arrow`, `double_arrow`, `rect`, `ellipse`), `x1 y1 x2 y2`, `color`, `stroke_width`, `fill`, `dashed`, `label`, `label_size` | `id`, `bbox` |
+| `draw_path` | `points` `[[x, y], …]`, `color`, `stroke_width`, `closed`, `smooth` | `id`, `bbox` |
+| `graph` | `expressions` (rows, see [graphs.md](graphs.md)), position, `width` (640), `height` (440), the settings from graphs.md | `id`, `bbox`, and for each row its `kind`, `value` and `error` |
+| `graph_update` | `id`, `add`, `set` (`[{index, text, color, hidden, label, slider}]`), `remove` (indexes), view and settings fields, `fit`, `open_panel`, `animate` (`{variable, from, to, duration_ms}`) | as for `graph` |
+| `edit_item` | `id`, any of `text`, `rows`, `color`, `size`, `max_width`, `x`, `y`, `width`, `height` | `id`, `bbox` |
+| `show` | `ids`, or a region `x y width height`, `padding` | the new view |
+| `point` | `x y` (a glowing dot) or a region `x y width height` (circled) | |
+| `look` | region `x y width height`: moves the view there and returns a screenshot | `screenshot` path |
+| `erase` | `ids` | erased ids |
+| `move_items` | `ids`, `dx`, `dy` | moved ids |
+
+Position means either `x` and `y` (the top-left corner) or a **placement**: `below`, `right_of`, `above` or `left_of` an item id, with an optional `gap` (default 40). For `below` and `right_of`, an explicit `x` or `y` overrides the alignment.
+
+The schemas with every field are in [`src/main/tools.js`](../src/main/tools.js).
+
+## Calculator
+
+`calc` evaluates [mathjs](https://mathjs.org) statements, separated by `;` or new lines, in a shared scope:
+
+```bash
+node tools/board.mjs calc "f(x) = x^2 exp(-x); integral(f, 0, 3); extrema(f, -1, 5)"
+```
+
+Besides everything in mathjs (`derivative`, `simplify`, `rationalize`, `lusolve`, `inv`, `det`, `eigs`, unit conversion with `to`, complex numbers, physical constants such as `speedOfLight` and `planckConstant`), it adds the following. Here `f` is a string in x (`'x^2'`) or a function defined earlier:
+
+| Function | Result |
+|---|---|
+| `integral(f, a, b)` | numerical integral (adaptive Simpson) |
+| `roots(f, a, b)` | all zeros in [a, b], including double roots |
+| `extrema(f, a, b)` | local minima and maxima |
+| `deriv(f, x0, n)` | numerical first or second derivative |
+| `limit(f, x0)` | limits from the left and from the right |
+| `taylor('expr', x0, n)` | Taylor polynomial of degree n |
+
+## HTTP API
+
+If you'd rather not use `board.mjs`: every request needs the header `x-board-token: <token>`.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /state` | | `{mode, whiteboard, board}` |
+| `GET /mode` | | `{mode}` |
+| `POST /screenshot` | `{}`, `{ui: true}` or `{x, y, width, height}` | `{screenshot}` (file path) |
+| `POST /actions` | `{actions: [{tool, input}], fast}` | `{results}` |
+| `GET /boards` | | `{boards}` |
+| `POST /boards/open` | `{board: name or id}` | `{opened}` |
+| `POST /boards/new` | `{name}` | `{opened}` |
+| `POST /boards/rename` | `{board, name}` | `{renamed}` |
+| `POST /boards/delete` | `{board: id}` | `{recycled}` |

@@ -1,0 +1,421 @@
+// Wires the board, the toolbar, the board list and Claude Code's actions together.
+// Claude Code drives the board through the local control interface (main/control.js);
+// talking happens in the Claude desktop app.
+(async function () {
+  const { color, USER_COLORS, sleep, union, isTyping } = BoardUtil;
+  const $ = (id) => document.getElementById(id);
+
+  // Load the math fonts up front so text is measured with the right glyphs.
+  const warm = document.getElementById("measure");
+  warm.innerHTML = `<div class="rt">${richTextToHtml("Aa $\\displaystyle \\frac{d}{dx}\\sum_{n=1}^{\\infty}\\int_0^1 \\left(\\mathbb{R}\\mathcal{L}\\mathbf{v}\\right)^2 \\sqrt{x} \\Big|$")}</div>`;
+  await document.fonts.ready;
+  warm.replaceChildren();
+
+  // Esc stops whatever Claude Code still has queued.
+  let epoch = 0;
+  let actionChain = Promise.resolve();
+  function interrupt() {
+    epoch++;
+    window.api.interrupt();
+    actionChain = Promise.resolve();
+  }
+
+  let panel = null;
+  const board = (window.__board = new Board($("board"), {
+    onChange: () => window.api.saveBoard(board.serialize()),
+    onSelectionChange: (ids, opts = {}) => {
+      const it = ids.length === 1 ? board.items.get(ids[0]) : null;
+      if (it?.type === "graph") {
+        if (opts.refresh && panel.id === it.id) panel.refresh();
+        else panel.open(it.id, { focus: opts.focus });
+      } else panel?.close();
+    },
+    onToolChange: (t) => {
+      document.querySelectorAll("#toolbar .tool").forEach((b) => b.classList.toggle("active", b.dataset.tool === t));
+      $("shape-kind").classList.toggle("hidden", t !== "shape");
+    },
+    onViewChange: () => panel?.position(),
+  }));
+  panel = new GraphPanel(board, $("board-wrap"));
+
+  // ---------------- boards (several named whiteboards) ----------------
+  let current = null; // { id, name }
+  function showBoard({ meta, board: data }) {
+    interrupt();
+    board.load(data);
+    current = meta;
+    $("board-name").textContent = meta.name;
+    document.title = `${meta.name} – Claude4Study`;
+  }
+  window.api.onBoardLoaded((d) => showBoard(d));
+  showBoard(await window.api.currentBoard());
+
+  // A small picture of the whole board for the board list.
+  async function thumbnail() {
+    const b = board.contentBounds();
+    if (!b) return null;
+    const cam = { ...board.cam };
+    board.cam = board.cameraFor(b, 40, 1.5);
+    board.applyCamera();
+    try {
+      const r = $("board").getBoundingClientRect();
+      document.body.classList.add("capturing");
+      await sleep(80);
+      return await window.api.capture({ x: r.left, y: r.top, width: r.width, height: r.height }, 360);
+    } finally {
+      document.body.classList.remove("capturing");
+      board.cam = cam;
+      board.applyCamera();
+    }
+  }
+  async function saveThumbnail() {
+    if (!current) return;
+    try { await window.api.saveThumbnail(current.id, await thumbnail()); } catch (e) { console.error(e); }
+  }
+
+  const fmtDate = (t) => new Date(t).toLocaleString(undefined, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  async function openBrowser() {
+    await saveThumbnail();
+    const list = await window.api.listBoards();
+    const grid = $("boards-grid");
+    grid.replaceChildren();
+    for (const b of list) {
+      const card = document.createElement("div");
+      card.className = "board-card" + (b.id === current?.id ? " current" : "");
+      const img = document.createElement("div");
+      img.className = "board-thumb";
+      if (b.thumb) img.style.backgroundImage = `url(${b.thumb})`;
+      else img.textContent = b.items ? "" : "empty";
+      const name = document.createElement("input");
+      name.className = "board-title";
+      name.value = b.name;
+      name.title = "Rename";
+      name.onchange = async () => {
+        const n = name.value.trim() || b.name;
+        await window.api.renameBoard(b.id, n);
+        if (b.id === current?.id) showName(n);
+      };
+      name.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") name.blur(); };
+      const info = document.createElement("div");
+      info.className = "board-info";
+      info.textContent = `${fmtDate(b.updated)} · ${b.items} item${b.items === 1 ? "" : "s"}${b.id === current?.id ? " · open" : ""}`;
+      const actions = document.createElement("div");
+      actions.className = "board-actions";
+      const open = document.createElement("button");
+      open.className = "primary";
+      open.textContent = b.id === current?.id ? "Back" : "Open";
+      open.onclick = async () => { closeBrowser(); if (b.id !== current?.id) await window.api.openBoard(b.id); };
+      const del = document.createElement("button");
+      del.textContent = "🗑";
+      del.title = "Move to the Recycle Bin";
+      del.onclick = async () => {
+        if (!confirm(`Move "${b.name}" to the Recycle Bin?`)) return;
+        await window.api.deleteBoard(b.id);
+        openBrowser();
+      };
+      actions.append(open, del);
+      img.onclick = open.onclick;
+      card.append(img, name, info, actions);
+      grid.appendChild(card);
+    }
+    $("boards").classList.remove("hidden");
+  }
+  function closeBrowser() { $("boards").classList.add("hidden"); }
+  function showName(n) {
+    current.name = n;
+    $("board-name").textContent = n;
+    document.title = `${n} – Claude4Study`;
+  }
+  $("boards-button").onclick = openBrowser;
+  $("board-name").onclick = openBrowser;
+  $("boards-close").onclick = closeBrowser;
+  $("boards").onclick = (e) => { if (e.target.id === "boards") closeBrowser(); };
+  $("boards-new").onclick = async () => { closeBrowser(); await window.api.newBoard(); };
+
+  // ---------------- study / teach mode ----------------
+  // Study: Claude explains. Teach: the user tutors someone; Claude only draws
+  // what is asked for, without comments.
+  function setMode(m) {
+    window.__mode = m;
+    document.body.classList.toggle("teach", m === "teach");
+    $("mode-toggle").checked = m === "teach";
+    localStorage.setItem("mode", m);
+  }
+  $("mode-toggle").onchange = (e) => setMode(e.target.checked ? "teach" : "study");
+  setMode(localStorage.getItem("mode") === "teach" ? "teach" : "study");
+
+  // ---------------- toolbar ----------------
+  const colorsEl = $("colors");
+  USER_COLORS.forEach((c, i) => {
+    const s = document.createElement("div");
+    s.className = "swatch" + (i === 0 ? " active" : "");
+    s.style.background = c;
+    s.onclick = () => {
+      board.penColor = c;
+      colorsEl.querySelectorAll(".swatch").forEach((x) => x.classList.toggle("active", x === s));
+      if (board.tool === "eraser" || board.tool === "pan") selectTool("pen");
+    };
+    colorsEl.appendChild(s);
+  });
+  function selectTool(t) {
+    board.setTool(t);
+  }
+  $("shape-kind").onchange = (e) => (board.shapeKind = e.target.value);
+  document.querySelectorAll("#toolbar .tool").forEach((b) => (b.onclick = () => selectTool(b.dataset.tool)));
+  $("width").oninput = (e) => (board.penWidth = +e.target.value);
+  $("undo").onclick = () => board.undo();
+  $("fit").onclick = () => board.fitAll();
+  $("new-board").onclick = async () => { await saveThumbnail(); await window.api.newBoard(); };
+
+  window.addEventListener("keydown", (e) => {
+    if (isTyping(e)) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); board.undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") { e.preventDefault(); openBrowser(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === "p") selectTool("pen");
+    else if (k === "v") selectTool("select");
+    else if (k === "g") selectTool("graph");
+    else if (k === "l") selectTool("shape");
+    else if (k === "b") selectTool("table");
+    else if (k === "q") selectTool("pin");
+    else if (k === "h") selectTool("highlighter");
+    else if (k === "e") selectTool("eraser");
+    else if (k === "t") selectTool("text");
+    else if (k === "f") board.fitAll();
+    else if (e.key === "Escape") {
+      if (!$("boards").classList.contains("hidden")) closeBrowser();
+      else if (!board.selection.size) interrupt();
+    }
+  });
+
+  // ---------------- screenshots ----------------
+  async function captureView({ ui = false } = {}) {
+    if (ui) {
+      const w = document.body.getBoundingClientRect();
+      await sleep(60);
+      return window.api.capture({ x: w.left, y: w.top, width: w.width, height: w.height });
+    }
+    const r = $("board").getBoundingClientRect();
+    document.body.classList.add("capturing");
+    await sleep(60); // let the hidden toolbars disappear (works even when the window is in the background)
+    try {
+      return await window.api.capture({ x: r.left, y: r.top, width: r.width, height: r.height });
+    } finally {
+      document.body.classList.remove("capturing");
+    }
+  }
+
+  // ---------------- Claude's actions on the board ----------------
+
+  window.api.onBoardAction(({ id, action }) => {
+    const myEpoch = epoch;
+    actionChain = actionChain.then(async () => {
+      if (myEpoch !== epoch) return window.api.actionResult(id, { interrupted: true });
+      let result;
+      try {
+        result = await runAction(action);
+      } catch (e) {
+        console.error(e);
+        result = { error: String(e?.message ?? e) };
+      }
+      window.api.actionResult(id, myEpoch === epoch ? result : { interrupted: true });
+    });
+  });
+
+  const bboxOut = (b) => [Math.round(b.x), Math.round(b.y), Math.round(b.w), Math.round(b.h)];
+
+  async function draw(item, action) {
+    item.id = board.nextId("claude");
+    item.by = "claude";
+    const done = board.addItem(item, { animate: !action?.fast && window.__mode !== "teach" });
+    board.ensureVisible(item.bbox);
+    await done;
+    return { id: item.id, bbox: bboxOut(item.bbox) };
+  }
+
+  // x/y, or relative to another item: below / right_of / above / left_of (+ gap).
+  function place(input, size) {
+    const anchorId = input.below ?? input.right_of ?? input.above ?? input.left_of;
+    if (!anchorId) return { x: input.x, y: input.y };
+    const a = board.items.get(anchorId);
+    if (!a) throw new Error(`No item with id ${anchorId}`);
+    const gap = input.gap ?? 40, b = a.bbox;
+    if (input.below) return { x: input.x ?? b.x, y: b.y + b.h + gap };
+    if (input.right_of) return { x: b.x + b.w + gap, y: input.y ?? b.y };
+    const s = size();
+    if (input.above) return { x: input.x ?? b.x, y: b.y - gap - s.h };
+    return { x: b.x - gap - s.w, y: input.y ?? b.y };
+  }
+  const rowsToTable = (rows) => rows.map((r) => (Array.isArray(r) ? r : [r]).map((c) => String(c ?? "")).join(" | ")).join("\n");
+  const toExpr = (e) => (typeof e === "string" ? { text: e } : { ...e, text: String(e?.text ?? "") , color: e?.color ? color(e.color) : undefined });
+  function graphResult(it) {
+    return GraphEngine.analyze(it).filter((r) => r.kind !== "empty").map((r) => {
+      const o = { i: r.index, text: r.text, kind: r.kind };
+      if (r.error) o.error = r.error;
+      if (r.value_text) o.value = r.value_text;
+      else if (r.value !== undefined) o.value = r.value;
+      return o;
+    });
+  }
+  function refreshPanel(id) {
+    if (panel.id === id) panel.refresh();
+  }
+
+  async function runAction(action) {
+    const { tool, input } = action;
+    switch (tool) {
+      case "write": {
+        const t = { type: "text", text: input.text, size: input.size ?? 28, color: color(input.color), maxWidth: input.max_width ?? 900 };
+        Object.assign(t, place(input, () => board.measureText(t)));
+        return draw(t, action);
+      }
+      case "table": {
+        const t = { type: "table", text: rowsToTable(input.rows), size: input.size ?? 24, color: color(input.color), header: input.header !== false };
+        Object.assign(t, place(input, () => board.measureText(t)));
+        return draw(t, action);
+      }
+      case "draw_shape":
+        return draw({
+          type: "shape", kind: input.kind, x1: input.x1, y1: input.y1, x2: input.x2, y2: input.y2,
+          color: color(input.color), width: input.stroke_width ?? 3, fill: input.fill ? color(input.fill) : null, dashed: !!input.dashed,
+          label: input.label, label_size: input.label_size,
+        }, action);
+      case "graph": {
+        const width = input.width ?? 640, height = input.height ?? 440;
+        const g = {
+          type: "graph", width, height, ...place(input, () => ({ w: width, h: height })),
+          exprs: input.expressions.map(toExpr),
+          view: { x_min: input.x_min ?? -10, x_max: input.x_max ?? 10, y_min: input.y_min ?? -7, y_max: input.y_max ?? 7 },
+          equal_axes: !!input.equal_axes,
+        };
+        for (const k of ["x_label", "y_label", "x_pi", "x_step", "y_step", "title", "legend", "grid"]) if (input[k] !== undefined) g[k] = input[k];
+        if (input.y_min === undefined && input.y_max === undefined && !input.equal_axes) {
+          GraphEngine.fitView(g);
+          if (input.x_min !== undefined) g.view.x_min = input.x_min;
+          if (input.x_max !== undefined) g.view.x_max = input.x_max;
+        }
+        const r = await draw(g, action);
+        return { ...r, expressions: graphResult(g) };
+      }
+      case "graph_update": {
+        const it = board.items.get(input.id);
+        if (it?.type !== "graph") return { error: `${input.id} is not a coordinate system` };
+        let exprs = it.exprs.map((e) => ({ ...e }));
+        for (const s of input.set ?? []) {
+          if (!exprs[s.index]) continue;
+          const { index, ...patch } = s;
+          if (patch.color) patch.color = color(patch.color);
+          exprs[index] = { ...exprs[index], ...patch };
+        }
+        if (input.remove?.length) exprs = exprs.filter((_, i) => !input.remove.includes(i));
+        for (const e of input.add ?? []) exprs.push(toExpr(e));
+        const patch = { exprs };
+        const view = { ...it.view };
+        for (const k of ["x_min", "x_max", "y_min", "y_max"]) if (input[k] !== undefined) view[k] = input[k];
+        patch.view = view;
+        for (const k of ["equal_axes", "x_label", "y_label", "title", "x_pi", "legend", "grid"]) if (input[k] !== undefined) patch[k] = input[k];
+        board.updateItem(it.id, patch, { by: "claude" });
+        if (input.fit) {
+          const copy = structuredClone(it);
+          GraphEngine.fitView(copy);
+          board.updateItem(it.id, { view: copy.view, equal_axes: copy.equal_axes }, { by: "claude" });
+        }
+        if (input.open_panel) board.select([it.id]);
+        refreshPanel(it.id);
+        const an = input.animate;
+        if (an?.variable) {
+          const re = new RegExp(`^\\s*${an.variable}\\s*=`);
+          let idx = it.exprs.findIndex((e) => re.test(e.text));
+          if (idx < 0) {
+            board.updateItem(it.id, { exprs: [...it.exprs, { text: `${an.variable} = ${an.from}` }] }, { by: "claude" });
+            idx = it.exprs.length - 1;
+          }
+          const from = an.from ?? parseFloat(it.exprs[idx].text.split("=")[1]), to = an.to, dur = an.duration_ms ?? 3000;
+          const myEpoch = epoch;
+          const t0 = performance.now();
+          await new Promise((resolve) => {
+            const step = (now) => {
+              if (myEpoch !== epoch) return resolve();
+              const t = Math.min(1, (now - t0) / dur);
+              const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+              const v = +(from + (to - from) * e).toPrecision(6);
+              board.updateItem(it.id, { exprs: it.exprs.map((x, i) => (i === idx ? { ...x, text: `${an.variable} = ${v}` } : x)) }, { by: "claude" });
+              if (t < 1) BoardUtil.frame(step); else resolve();
+            };
+            BoardUtil.frame(step);
+          });
+          refreshPanel(it.id);
+        }
+        return { id: it.id, bbox: bboxOut(it.bbox), view: it.view, expressions: graphResult(it) };
+      }
+      case "edit_item": {
+        const it = board.items.get(input.id);
+        if (!it) return { error: `No item with id ${input.id}` };
+        const patch = {};
+        if (input.text !== undefined) patch.text = input.text;
+        if (input.rows) patch.text = rowsToTable(input.rows);
+        if (input.color) patch.color = color(input.color);
+        if (input.size) patch.size = input.size;
+        if (input.max_width) patch.maxWidth = input.max_width;
+        if (input.width) patch.width = input.width;
+        if (input.height) patch.height = input.height;
+        if (input.x !== undefined || input.y !== undefined) {
+          const b = it.bbox;
+          board.moveItems([it.id], (input.x ?? b.x) - b.x, (input.y ?? b.y) - b.y);
+        }
+        if (Object.keys(patch).length) board.updateItem(it.id, patch, { by: "claude" });
+        refreshPanel(it.id);
+        return { id: it.id, bbox: bboxOut(it.bbox) };
+      }
+      case "draw_path":
+        return draw({
+          type: "path", points: input.points.map((p) => [p[0], p[1]]), color: color(input.color),
+          width: input.stroke_width ?? 3, closed: !!input.closed, smooth: input.smooth !== false,
+        }, action);
+      case "show": {
+        let rect = null;
+        if (input.ids?.length) {
+          for (const id of input.ids) {
+            const it = board.items.get(id);
+            if (it) rect = rect ? union(rect, it.bbox) : { ...it.bbox };
+          }
+          if (!rect) return { error: "None of those ids exist on the board." };
+        } else {
+          rect = { x: input.x, y: input.y, w: input.width, h: input.height };
+        }
+        await board.showRect(rect, input.padding ?? 80);
+        return { ok: true, view: bboxOut(board.viewRect()) };
+      }
+      case "point": {
+        const r = input.width && input.height
+          ? { x: input.x, y: input.y, w: input.width, h: input.height }
+          : { x: input.x - 20, y: input.y - 20, w: 40, h: 40 };
+        await board.ensureVisible(r);
+        board.laser(input);
+        await sleep(action.fast ? 100 : 350);
+        return { ok: true };
+      }
+      case "look": {
+        await board.showRect({ x: input.x, y: input.y, w: input.width, h: input.height }, 20, 600);
+        await sleep(150);
+        const image = await captureView();
+        return { image, info: { view: bboxOut(board.viewRect()) } };
+      }
+      case "thumbnail":
+        await saveThumbnail();
+        return { ok: true };
+      case "snapshot":
+        return { image: await captureView({ ui: !!input.ui }), info: { view: bboxOut(board.viewRect()) } };
+      case "erase": {
+        const erased = board.removeItems(input.ids, { by: "claude" });
+        board.updateSelectionOverlay();
+        return { erased };
+      }
+      case "move_items":
+        return { moved: board.moveItems(input.ids, input.dx, input.dy) };
+    }
+    return { error: `Unknown tool ${tool}` };
+  }
+
+})();

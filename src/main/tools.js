@@ -1,0 +1,267 @@
+// The whiteboard tools Claude can use (write, draw, graph, table, show, point, look, ...):
+// their input schemas, and a check of incoming inputs before they are drawn.
+// Used by the local control interface (control.js) that Claude Code talks to.
+const COLOR_DESC =
+  'Ink colour: one of "white", "yellow", "orange", "red", "pink", "purple", "blue", "cyan", "green", "gray", or a hex code like "#ffcc00". Default "white" (the board is dark).';
+
+const num = { type: "number" };
+const region = {
+  x: { type: "number", description: "Left edge (world units)" },
+  y: { type: "number", description: "Top edge (world units, y grows downward)" },
+  width: { type: "number" },
+  height: { type: "number" },
+};
+
+// Instead of x/y, place a new item relative to an existing one.
+const placement = {
+  below: { type: "string", description: "Id of an item: put this one below it (left edges aligned unless x is given)" },
+  right_of: { type: "string", description: "Id of an item: put this one to its right (top edges aligned unless y is given)" },
+  above: { type: "string", description: "Id of an item: put this one above it" },
+  left_of: { type: "string", description: "Id of an item: put this one to its left" },
+  gap: { type: "number", description: "Distance to that item in world units. Default 40." },
+};
+const PLACED = ["below", "right_of", "above", "left_of"];
+
+const EXPR_HELP =
+  "Desmos-like rows: 'y = x^2', 'f(x) = sin(a x)', 'a = 1' (number = slider), 'P = (1, 2)', '(1, 2), (3, 4)', 'x = y^2', " +
+  "'x^2 + y^2 = 9', 'y < 2x + 1' (shaded), '(cos(t), sin(t))' (t from 0 to 2π, or '{0 <= t <= 4}'), 'r = 1 + cos(θ)', " +
+  "\"f'(x)\", \"y' = x - y\" (slope field), '(-y, x)' (vector field), 'tangent(f, 1)', 'integral(f, 0, 2)', " +
+  "'riemann(f, 0, 2, 6, \"left\"|\"right\"|\"mid\")', 'vector((2, 1))', 'vector(P, Q)', 'segment(P, Q)', 'polygon(A, B, C)', " +
+  "'y = x^2 {0 <= x <= 2}' (restriction), '\"note\"'. log = log10, ln = natural log, e and pi known. Implicit products like '2x', 'a x' work.";
+const exprItem = {
+  description: `A row as a string, or {text, color, hidden, label, slider: {min, max, step}, show_label}. ${EXPR_HELP}`,
+};
+
+const TOOLS = [
+  {
+    name: "write",
+    description:
+      "Write text on the board at a world position (top-left corner). Supports inline math with $...$ and display math with $$...$$ (KaTeX LaTeX), and line breaks with \\n. It appears as if handwritten. Returns its id and its rendered bounding box, which you should use to place the next thing without overlapping.",
+    input_schema: {
+      type: "object",
+      properties: {
+        text: { type: "string" },
+        x: num,
+        y: num,
+        size: { type: "number", description: "Font size in world units. Default 28; headings ~44; small notes ~20." },
+        color: { type: "string", description: COLOR_DESC },
+        max_width: { type: "number", description: "Wrap width in world units. Default 900." },
+        ...placement,
+      },
+      required: ["text"],
+      position: true,
+    },
+  },
+  {
+    name: "draw_shape",
+    description: "Draw a line, arrow, double arrow, rectangle or ellipse defined by two corner/end points.",
+    input_schema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["line", "arrow", "double_arrow", "rect", "ellipse"] },
+        x1: num,
+        y1: num,
+        x2: num,
+        y2: num,
+        color: { type: "string", description: COLOR_DESC },
+        stroke_width: { type: "number", description: "Default 3" },
+        fill: { type: "string", description: "Optional fill colour (drawn semi-transparent)" },
+        dashed: { type: "boolean" },
+        label: { type: "string", description: "Text at the end point (lines/arrows) or in the middle (rect/ellipse), may contain $math$. Good for force arrows (\"$\\vec F_G$\"), vectors, boxes in diagrams." },
+        label_size: { type: "number", description: "Default 26" },
+      },
+      required: ["kind", "x1", "y1", "x2", "y2"],
+    },
+  },
+  {
+    name: "draw_path",
+    description:
+      "Draw a freehand polyline through points, e.g. a sketch, a curve, a brace or a hand-drawn diagram. Smoothed by default.",
+    input_schema: {
+      type: "object",
+      properties: {
+        points: { type: "array", items: { type: "array", items: num }, description: "[[x,y], ...] in world units" },
+        color: { type: "string", description: COLOR_DESC },
+        stroke_width: { type: "number" },
+        closed: { type: "boolean" },
+        smooth: { type: "boolean", description: "Default true" },
+      },
+      required: ["points"],
+    },
+  },
+  {
+    name: "graph",
+    description:
+      "Place an interactive Desmos-like coordinate system (the student can then zoom, pan, drag points and edit the rows in its panel). " +
+      "Use it for every function plot, geometry figure, ODE slope field, vector field, integral or tangent illustration. " +
+      "Returns its id, bounding box and, per row, kind / value / error, so check the values instead of computing them yourself.",
+    input_schema: {
+      type: "object",
+      properties: {
+        expressions: { type: "array", items: exprItem, description: EXPR_HELP },
+        x: num,
+        y: num,
+        width: { type: "number", description: "Default 640" },
+        height: { type: "number", description: "Default 440" },
+        x_min: { type: "number", description: "Default -10" },
+        x_max: { type: "number", description: "Default 10" },
+        y_min: { type: "number", description: "Optional: fitted to the curves if y_min/y_max are omitted (unless equal_axes)" },
+        y_max: num,
+        equal_axes: { type: "boolean", description: "1:1 scale (circles look round). Default false." },
+        x_label: { type: "string", description: "Axis name, e.g. \"t in s\". Default x" },
+        y_label: { type: "string", description: "Default y" },
+        x_pi: { type: "boolean", description: "Label the x axis in multiples of π (trigonometry)" },
+        x_step: { type: "number", description: "Optional fixed tick spacing" },
+        y_step: num,
+        title: { type: "string", description: "Optional heading inside the graph, may contain $math$" },
+        legend: { type: "boolean", description: "Show the rows as a legend inside the graph. Default true; turn it off for more than ~5 rows or use label on rows" },
+        grid: { type: "boolean", description: "Default true" },
+        ...placement,
+      },
+      required: ["expressions"],
+      position: true,
+    },
+  },
+  {
+    name: "graph_update",
+    description:
+      "Change a coordinate system: set/add/remove rows, change the view or labels, or animate a slider (e.g. let h go to 0 to show a secant turning into a tangent). Returns the rows' kinds, values and errors.",
+    input_schema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        add: { type: "array", items: exprItem, description: "Rows to append" },
+        set: { type: "array", items: { type: "object" }, description: "[{index, text?, color?, hidden?, label?, slider?}] change rows by index (0-based)" },
+        remove: { type: "array", items: num, description: "Row indexes to delete" },
+        x_min: num, x_max: num, y_min: num, y_max: num,
+        fit: { type: "boolean", description: "Fit the y range to the curves" },
+        equal_axes: { type: "boolean" },
+        x_label: { type: "string" }, y_label: { type: "string" }, title: { type: "string" },
+        x_pi: { type: "boolean" }, legend: { type: "boolean" }, grid: { type: "boolean" },
+        open_panel: { type: "boolean", description: "Select the graph so its expression panel opens for the student (e.g. to play with a slider)" },
+        animate: {
+          type: "object",
+          description: "{variable, from, to, duration_ms (default 3000)}: move a slider smoothly; the variable row is created if missing",
+        },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "table",
+    description: "Put a table on the board (value tables, units, comparisons). Cells may contain $math$. The first row is the header.",
+    input_schema: {
+      type: "object",
+      properties: {
+        rows: { type: "array", items: { type: "array" }, description: "[[\"$x$\", \"$f(x)$\"], [\"0\", \"1\"], ...]" },
+        x: num,
+        y: num,
+        size: { type: "number", description: "Font size, default 24" },
+        color: { type: "string", description: COLOR_DESC },
+        header: { type: "boolean", description: "Style the first row as header. Default true" },
+        ...placement,
+      },
+      required: ["rows"],
+      position: true,
+    },
+  },
+  {
+    name: "edit_item",
+    description: "Change an existing text, table, graph or pin in place: fix its text, colour or size, or move it to x/y, or resize a graph (width/height). Faster than erase + write.",
+    input_schema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        text: { type: "string" },
+        rows: { type: "array", items: { type: "array" }, description: "New table rows" },
+        color: { type: "string", description: COLOR_DESC },
+        size: num,
+        max_width: num,
+        x: num,
+        y: num,
+        width: num,
+        height: num,
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "show",
+    description:
+      "Move the student's view (camera) smoothly to a region of the board, so they see what you are explaining. Give a region, or ids to frame those items. Use this whenever you start talking about a different part of the board, including the student's own writing.",
+    input_schema: {
+      type: "object",
+      properties: {
+        ...region,
+        ids: { type: "array", items: { type: "string" } },
+        padding: { type: "number", description: "Extra margin in world units. Default 80." },
+      },
+    },
+  },
+  {
+    name: "point",
+    description:
+      "Point at something with a glowing laser pointer: a spot (x, y), or a region (add width/height) which gets circled for a few seconds. Use it while saying \"this term here\". Nothing permanent is drawn.",
+    input_schema: {
+      type: "object",
+      properties: { x: num, y: num, width: num, height: num },
+      required: ["x", "y"],
+    },
+  },
+  {
+    name: "look",
+    description:
+      "Look at a region of the board: the camera moves there and you get a screenshot of it. Use it to read the student's handwriting or check your own layout before talking about it.",
+    input_schema: { type: "object", properties: { ...region }, required: ["x", "y", "width", "height"] },
+  },
+  {
+    name: "erase",
+    description: "Remove items from the board by id (yours or the student's).",
+    input_schema: {
+      type: "object",
+      properties: { ids: { type: "array", items: { type: "string" } } },
+      required: ["ids"],
+    },
+  },
+  {
+    name: "move_items",
+    description: "Move items by an offset, e.g. to make room.",
+    input_schema: {
+      type: "object",
+      properties: { ids: { type: "array", items: { type: "string" } }, dx: num, dy: num },
+      required: ["ids", "dx", "dy"],
+    },
+  },
+];
+
+const TOOL_BY_NAME = Object.fromEntries(TOOLS.map((t) => [t.name, t]));
+
+// Minimal schema check: required fields and basic types, so a malformed request
+// gets a clear error instead of drawing garbage.
+function validate(name, input) {
+  const tool = TOOL_BY_NAME[name];
+  if (!tool) return `Unknown tool ${name}`;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return "Input must be an object";
+  const { properties, required = [] } = tool.input_schema;
+  for (const key of required) if (!(key in input)) return `Missing required field "${key}"`;
+  for (const [key, val] of Object.entries(input)) {
+    const spec = properties[key];
+    if (!spec) continue;
+    const bad =
+      (spec.type === "number" && (typeof val !== "number" || !Number.isFinite(val))) ||
+      (spec.type === "string" && typeof val !== "string") ||
+      (spec.type === "boolean" && typeof val !== "boolean") ||
+      (spec.type === "array" && !Array.isArray(val)) ||
+      (spec.enum && !spec.enum.includes(val));
+    if (bad) return `Field "${key}" has the wrong type`;
+  }
+  if (tool.input_schema.position && !PLACED.some((k) => k in input) && !(Number.isFinite(input.x) && Number.isFinite(input.y)))
+    return "Give x and y, or a placement: below / right_of / above / left_of an item id";
+  if (name === "draw_path" && !input.points.every((p) => Array.isArray(p) && p.length >= 2 && p.every(Number.isFinite)))
+    return 'Field "points" must be [[x,y], ...] numbers';
+  if (name === "show" && !input.ids && !["x", "y", "width", "height"].every((k) => k in input))
+    return "Give either ids or x, y, width and height";
+  return null;
+}
+
+module.exports = { TOOLS, validate };

@@ -1,0 +1,23 @@
+{
+  "name": "claude4study",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An infinite whiteboard that Claude Code draws on: Desmos-like graphs, tables, LaTeX, study and teach modes",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "katex": "^0.19.1",
+    "mathjs": "^15.3.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.1"
+  },
+  "productName": "Claude4Study",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ErdlePa/Claude4Study.git"
+  }
+}
