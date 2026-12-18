@@ -363,12 +363,13 @@
     }
     const step = action?.input?.step;
     if (Number.isFinite(step) && step > 0) { item.step = step; item.pending = true; }
+    const animate = !item.pending && !action?.fast && window.__mode !== "teach";
+    if (animate) board.held.add(item.id); // hidden until its turn in the animation queue
     board.addItem(item);
     board.lastClaudeId = item.id;
     if (item.pending) syncReveal();
-    else if (!action?.fast && window.__mode !== "teach") {
-      board.els.get(item.id).style.visibility = "hidden";
-      const show = () => { const n = board.els.get(item.id); if (n) n.style.visibility = ""; return n; };
+    else if (animate) {
+      const show = () => board.release(item.id);
       queueVisual(async () => {
         if (!show()) return;
         board.ensureVisible(item.bbox);
@@ -706,7 +707,7 @@
       if (!shown.length) return [];
       const last = shown.map(stepKey).sort(byKey).at(-1);
       ids = shown.filter(sameKey(last)).map((it) => it.id);
-      for (const id of ids) board.updateItem(id, { pending: true }, { record: false, by: "claude" });
+      for (const id of ids) { board.release(id); board.updateItem(id, { pending: true }, { record: false, by: "claude" }); }
       // the camera goes back to the step that is now the last one shown
       const rest = shown.filter((it) => !ids.includes(it.id));
       if (rest.length) {
@@ -718,13 +719,14 @@
     }
     if (which === "all") ids = pending.map((it) => it.id);
     else if (pending.length) ids = pending.filter(sameKey(pending.map(stepKey).sort(byKey)[0])).map((it) => it.id);
-    for (const id of ids) board.updateItem(id, { pending: undefined }, { record: false, by: "claude" });
+    // stay invisible until the camera is there and their animation starts
+    for (const id of ids) { board.hold(id); board.updateItem(id, { pending: undefined }, { record: false, by: "claude" }); }
     if (ids.length) queueVisual(async () => {
       const live = ids.filter((id) => board.items.has(id));
       if (follow) await showStep(live);
       else for (const id of live) await board.ensureVisible(board.items.get(id).bbox);
-      for (const id of live) await board.animateItem(id);
-    });
+      for (const id of live) { if (!board.items.get(id)?.pending && board.release(id)) await board.animateItem(id); }
+    }, () => ids.forEach((id) => board.release(id)));
     syncReveal();
     return ids;
   }
@@ -806,7 +808,7 @@
           view: { x_min: input.x_min ?? -10, x_max: input.x_max ?? 10, y_min: input.y_min ?? -7, y_max: input.y_max ?? 7 },
           equal_axes: !!input.equal_axes,
         };
-        for (const k of ["x_label", "y_label", "z_label", "x_pi", "x_step", "y_step", "title", "legend", "sliders_below", "grid", "azimuth", "elevation", "box"]) if (input[k] !== undefined) g[k] = input[k];
+        for (const k of ["x_label", "y_label", "z_label", "x_pi", "x_step", "y_step", "title", "legend", "sliders_below", "grid", "axes", "azimuth", "elevation", "box"]) if (input[k] !== undefined) g[k] = input[k];
         if (input.dim === 3) {
           g.dim = 3;
           const d = (k, def) => input[k] ?? def;
@@ -837,7 +839,7 @@
         const view = { ...it.view };
         for (const k of ["x_min", "x_max", "y_min", "y_max", "z_min", "z_max"]) if (input[k] !== undefined) view[k] = input[k];
         patch.view = view;
-        for (const k of ["equal_axes", "x_label", "y_label", "z_label", "title", "x_pi", "legend", "sliders_below", "grid", "azimuth", "elevation", "box"]) if (input[k] !== undefined) patch[k] = input[k];
+        for (const k of ["equal_axes", "x_label", "y_label", "z_label", "title", "x_pi", "legend", "sliders_below", "grid", "axes", "azimuth", "elevation", "box"]) if (input[k] !== undefined) patch[k] = input[k];
         board.updateItem(it.id, patch, { by: "claude" });
         if (input.fit) {
           const copy = structuredClone(it);

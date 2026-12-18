@@ -887,7 +887,7 @@
     axes.appendChild(el("line", { x1: ax, y1: Y, x2: ax, y2: Y + H }));
     axes.appendChild(el("path", { d: `M${X + W - 10} ${ay - 5} L${X + W} ${ay} L${X + W - 10} ${ay + 5}`, fill: "none" }));
     axes.appendChild(el("path", { d: `M${ax - 5} ${Y + 10} L${ax} ${Y} L${ax + 5} ${Y + 10}`, fill: "none" }));
-    inner.appendChild(axes);
+    if (it.axes !== false) inner.appendChild(axes);
     const labels = el("g", { fill: "#c3c8cf", "font-size": fs, "font-family": "Segoe UI, sans-serif", stroke: "#202329", "stroke-width": 3, "paint-order": "stroke" });
     const below = ay + fs + 4 < Y + H;
     for (const a of lines(xt.step, v.x_min, v.x_max)) {
@@ -913,7 +913,7 @@
     const yl = el("text", { x: ax + 9, y: Y + fs + 4, "font-style": "italic" });
     yl.textContent = it.y_label ?? "y";
     labels.append(xl, yl);
-    inner.appendChild(labels);
+    if (it.axes !== false) inner.appendChild(labels);
 
     // content
     const content = el("g", { class: "curves", fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" });

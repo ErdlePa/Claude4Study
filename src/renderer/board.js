@@ -95,6 +95,9 @@
     constructor(svg, { onChange, onUserChange, onSelectionChange, onToolChange, onViewChange, onOpenPanel }) {
       this.svg = svg;
       this.world = svg.querySelector("#world");
+      // Items waiting for their drawing animation stay invisible, also when they are
+      // re-rendered in the meantime (font loads, moves, links); release() shows them.
+      this.held = new Set();
       this.gridPattern = svg.querySelector("#grid");
       this.measure = document.getElementById("measure");
       this.editorLayer = document.getElementById("text-editor-layer");
@@ -244,6 +247,7 @@
       const node = this.#render(item);
       node.dataset.id = item.id;
       if (item.pending) node.classList.add("pending");
+      if (this.held.has(item.id)) node.style.visibility = "hidden";
       this.world.appendChild(node);
       this.items.set(item.id, item);
       this.els.set(item.id, node);
@@ -335,6 +339,7 @@
       const node = this.#render(it);
       node.dataset.id = it.id;
       if (it.pending) node.classList.add("pending");
+      if (this.held.has(it.id)) node.style.visibility = "hidden";
       if (old) old.replaceWith(node);
       else this.world.appendChild(node);
       this.els.set(it.id, node);
@@ -379,6 +384,7 @@
       this.world.replaceChildren();
       this.items.clear();
       this.els.clear();
+      this.held.clear();
       this.undoStack = [];
       this.seq = { u: 0, c: 0, g: 0 };
       this.cam = { x: -100, y: -100, z: 1 };
@@ -669,6 +675,8 @@
     }
 
     // Play the drawing animation of an item that is already on the board.
+    hold(id) { this.held.add(id); const n = this.els.get(id); if (n) n.style.visibility = "hidden"; }
+    release(id) { this.held.delete(id); const n = this.els.get(id); if (n) n.style.visibility = ""; return n; }
     animateItem(id) {
       const node = this.els.get(id), it = this.items.get(id);
       return node && it ? this.#animateIn(node, it) : Promise.resolve();

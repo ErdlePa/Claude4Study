@@ -128,6 +128,7 @@ const TOOLS = [
         legend: { type: "boolean", description: "Show the formulas as a legend inside the graph. Default false (the formulas are in the panel); only turn it on when the student should see them in the graph, with at most ~5 rows" },
         sliders_below: { type: "boolean", description: "Show the sliders as a bar below the graph, usable without opening the panel. Use it for graphs the student should play with" },
         grid: { type: "boolean", description: "Default true" },
+        axes: { type: "boolean", description: "false hides axes and tick labels (pure sketch). Default true" },
         ...placement,
       },
       required: ["expressions"],
@@ -150,7 +151,7 @@ const TOOLS = [
         fit: { type: "boolean", description: "Fit the y range to the curves (3D: the z range)" },
         equal_axes: { type: "boolean" },
         x_label: { type: "string" }, y_label: { type: "string" }, title: { type: "string" },
-        x_pi: { type: "boolean" }, legend: { type: "boolean" }, sliders_below: { type: "boolean" }, grid: { type: "boolean" },
+        x_pi: { type: "boolean" }, legend: { type: "boolean" }, sliders_below: { type: "boolean" }, grid: { type: "boolean" }, axes: { type: "boolean" },
         open_panel: { type: "boolean", description: "Open the expression panel of this graph for the student (it no longer opens by itself; for sliders prefer sliders_below)" },
         animate: {
           type: "object",
