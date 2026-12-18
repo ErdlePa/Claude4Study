@@ -2,7 +2,7 @@
 
 Claude Code (or any script on the same computer) controls the running app through a small HTTP server. There are two clients:
 
-- **The MCP server** [`tools/mcp-server.mjs`](../tools/mcp-server.mjs), registered for this project in [`.mcp.json`](../.mcp.json). It gives Claude Code the board as native tools (`mcp__whiteboard__…`): every drawing tool below, plus `board_md` (a whole answer in compact markup, see below), `board_do` (several actions in one call), `board_state` (brief by default, `full: true` for everything), `board_screenshot` (returns the image itself), `board_calc` and `boards` (`action`: list, open, new, rename, delete). Every drawing tool also accepts `fast: true`. This is the fastest way: no shell, no temporary files, no escaping.
+- **The MCP server** [`tools/mcp-server.mjs`](../tools/mcp-server.mjs), registered for this project in [`.mcp.json`](../.mcp.json). It gives Claude Code the board as native tools (`mcp__whiteboard__…`): every drawing tool below, plus `board_md` (a whole answer in compact markup, see below), `board_do` (several actions in one call), `board_state` (brief by default, `full: true` for everything), `board_screenshot` (returns the image itself), `board_calc`, `board_check` (checks a calculation line by line) and `boards` (`action`: list, open, new, rename, delete). Every drawing tool also accepts `fast: true`. This is the fastest way: no shell, no temporary files, no escaping.
 - **The command line** `tools/board.mjs`, for scripts and as a fallback.
 - **A prompt hook** [`tools/prompt-hook.mjs`](../tools/prompt-hook.mjs), set up in [`.claude/settings.json`](../.claude/settings.json) (`UserPromptSubmit`). It adds the brief board state (mode, view, free spot, items in view) to each of your messages, so Claude can draw right away without calling `board_state` first. It prints nothing when the app is not running. The app's own chat panel skips the hook (`CLAUDE4STUDY_CHAT`) and attaches the state itself, as `<board-state>`, without an extra process and only with the first question or after the user changed the board, switched the mode or opened another board.
 
@@ -21,7 +21,9 @@ node tools/board.mjs do actions.json      # run a list of actions in order
 node tools/board.mjs do --fast FILE       # the same without drawing animations
 node tools/board.mjs do -                 # read the actions from stdin
 node tools/board.mjs md FILE|-            # draw an answer written in compact markup (see below)
+node tools/board.mjs md --replace g4 FILE # redraw answer g4 in its place (--append g4: continue below it)
 node tools/board.mjs calc "EXPR; EXPR"    # calculator (see below)
+node tools/board.mjs check "L1; L2; L3"   # check a calculation line by line (see below)
 node tools/board.mjs boards               # list saved boards, newest first
 node tools/board.mjs open NAME|ID         # open a board (part of the name is enough)
 node tools/board.mjs new [NAME]           # start a new board
@@ -49,6 +51,13 @@ The fastest way to write an answer: one line per item, converted into actions by
 | `diagram: incline \| angle 30 \| forces gravity normal friction \| label.gravity $m\vec g$` | a physics diagram (see below); `diagram: KIND {json}` also works |
 | `diagram: circuit \| elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch \| current I` | a circuit; `type:label`, `( … )` = parallel branches |
 | `---` | start a new column to the right of the previous one |
+| `… {#name}` at the end of any line | names that block for the `@` lines |
+| `@-> a b label` | arrow from block `a` to block `b`, label at its middle; for lines right above each other an arc on the right (like "−3" between two lines of a derivation) |
+| `@~> a b`, `@<-> a b`, `@-- a b` | curved arrow, double arrow, plain line |
+| `@box a`, `@circle a`, `@underline a`, `@strike a`, `@check a`, `@cross a` (+ label) | mark a block: frame, ellipse, underline, strike-through, ✔, ✘ |
+| `...` (alone on a line) | everything after it appears step by step: the user clicks **Next ▶** (or presses N) for each step |
+
+`@` targets are block names, or ids already on the board (`c12`, the student's `u3`, a whole answer `g4`). An `[orange]` prefix colours an `@` line too. The markup `board_md` takes two options: `replace: "g4"` erases answer g4 and draws the new one at its place (one group, so `undo_answer` brings the old one back), `append: "g4"` continues below answer g4.
 
 The first item reserves free space for the whole (estimated) answer, and a final `show` with `if_needed` moves the view only if the answer doesn't fit. The MCP tool returns a short result: the group, each item's `id` and `bbox`, and only problems (`latex_error`, `overlaps`, graph row errors and computed values).
 
@@ -68,6 +77,11 @@ Ready-made, correctly drawn sketches with LaTeX labels ([`src/renderer/diagrams.
 | `circuit` | `elements`: a loop, the first on the left side; types battery, source, ac, resistor, capacitor, inductor, lamp, switch (`closed`), ammeter, voltmeter, diode, wire; each may have `label` and `voltage`; `{parallel: [...]}` for branches; `current` | (per element) |
 | `lens` | `f` (3, negative = diverging), `g` (5), `G` (1.5) → returns image distance b, height B, magnification | G, B, g, b, F, F' |
 | `minkowski` | `beta` (0.5), `range` (4), `events` [{x, ct, label, color}], `hyperbolas` (true) → returns γ and each event's x′, ct′ | x, ct, x', ct', light, beta |
+| `triangle` | any three of `a`, `b`, `c` (sides; a = BC opposite A) and `alpha`, `beta`, `gamma` (degrees) that fix it (SSS, SAS, ASA, AAS, SSA: the acute solution); `show` ⊂ angles, sides (default both), heights, medians, bisectors, incircle, circumcircle, area → returns all sides, angles, area, perimeter, circumradius, inradius | A, B, C, a, b, c, alpha, beta, gamma, h_a, h_b, h_c, area |
+| `numberline` | `from` (−5), `to` (5), `tick`; `points` [{x, label, open, color}]; `intervals` [{from, to, open_left, open_right, label, color}], `"-inf"`/`"inf"` for rays | x |
+| `venn` | `sets` (2 or 3 names, default A B), `shade`: a set expression or a list (`∩` or `&`, `∪`, `\` or `-`, `'` complement, `U`, `∅`, parentheses; in markup write `∪`, not `\|`), `universe` (U), `shade_color` → returns the shaded regions | universe, the set names |
+| `molecule` | `preset` (water, ammonia, methane, co2, o2, n2, hcl, ethanol, ethene, ethyne, benzene, acetic_acid) or `atoms` [{el, x, y, charge, lone}] (y up, bond length ≈ 1, `lone` = lone pairs) + `bonds` [[i, j, order]]; `hydrogens: false` hides H | |
+| `feynman` | `preset` (ee_mumu, bhabha_t, compton, moller, pair_annihilation, beta_decay, muon_decay, qq_gluon, gg_higgs, higgs_gamma) or `vertices` {name: [x, y] or [x, y, label]} (y up, unit ≈ 80 px) + `lines` [{from, to, type, label, bend, label_side, color}] with type fermion (arrow along from→to), antifermion, photon, boson (W/Z), gluon, scalar, ghost, plain; dots at vertices with two or more lines; `time: true` adds a time arrow | preset lines by index (`"0": "$e^-$"`), time |
 
 ### Diagrams driven by sliders
 
@@ -143,7 +157,7 @@ Colours: `white`, `yellow`, `orange`, `red`, `pink`, `purple`, `blue`, `cyan`, `
 | `write` | `text` (`$…$` and `$$…$$` LaTeX, `\n` line breaks), position, `size` (default 28), `color`, `max_width` (default 900) | `id`, `bbox` (+ `latex_error`, `overlaps`) |
 | `table` | `rows` (array of arrays of cells; `$math$` allowed), position, `size` (24), `color`, `header` (first row bold, default true) | `id`, `bbox` |
 | `draw_shape` | `kind` (`line`, `arrow`, `double_arrow`, `rect`, `ellipse`), `x1 y1 x2 y2`, `color`, `stroke_width`, `fill`, `dashed`, `label`, `label_size` | `id`, `bbox` |
-| `diagram` | `kind` (`incline`, `block`, `pendulum`, `spring`, `pulley`, `projectile`, `circular`, `circuit`, `lens`), position, `scale`, `color`, `labels` (override any label), and the kind's parameters (see below) | `id`, `bbox`, computed `values` (projectile, lens) |
+| `diagram` | `kind` (`incline`, `block`, `pendulum`, `spring`, `pulley`, `projectile`, `circular`, `circuit`, `lens`, `minkowski`, `triangle`, `numberline`, `venn`, `molecule`, `feynman`), position, `scale`, `color`, `labels` (override any label), and the kind's parameters (see below) | `id`, `bbox`, computed `values` (projectile, lens, minkowski, triangle, venn) |
 | `draw_path` | `points` `[[x, y], …]`, `color`, `stroke_width`, `closed`, `smooth` | `id`, `bbox` |
 | `graph` | `expressions` (rows, see [graphs.md](graphs.md)), position, `width` (640), `height` (440), the settings from graphs.md | `id`, `bbox`, and for each row its `kind`, `value` and `error` |
 | `graph_update` | `id`, `add`, `set` (`[{index, text, color, hidden, label, slider}]`), `remove` (indexes), view and settings fields, `fit`, `open_panel`, `animate` (`{variable, from, to, duration_ms}`) | as for `graph` |
@@ -153,9 +167,18 @@ Colours: `white`, `yellow`, `orange`, `red`, `pink`, `purple`, `blue`, `cyan`, `
 | `look` | region `x y width height`: moves the view there and returns a screenshot | `screenshot` path |
 | `erase` | `ids` and/or `groups` | erased ids |
 | `move_items` | `ids` and/or `groups`, `dx`, `dy` | moved ids |
+| `annotate` | `kind` (`arrow`, `double_arrow`, `line`, `box`, `circle`, `underline`, `strike`, `check`, `cross`), `from` (item or group id), `to` (arrows), `label`, `color`, `bend`, `dashed`, `step` | `id`, `ids`, `bbox` |
+| `handwriting` | nothing (new, unread handwriting in view), `ids` (strokes of the clusters to read) or `all: true` → one small picture of just the ink, numbered; `ids` + `text` stores what you read | `screenshot` (the picture), `clusters` [{n, ids, bbox, transcript}] / `stored` |
+| `tidy` | `groups` (default all your answers), `layout` (`separate`: push answers down until nothing overlaps, the student's items stay; `column` / `row`: line them up), `gap` (60) | `moved` {group: [dx, dy]} |
+| `reveal` | `which`: `next` (default), `all`, `reset` | revealed ids |
+| `copy_items` | `ids` and/or `groups`, `from_board` (id or name of another saved board; omit for this one), position | `ids`, `bbox`, `overlaps` |
 | `undo_answer` | (nothing) | the group that was undone |
 
-Position means `x` and `y` (the top-left corner), **nothing** (the item is placed automatically in free space in the user's view, below the item drawn last, or else the first free spot scanning the view), or a **placement**: `below`, `right_of`, `above` or `left_of` an item id (or a list of ids: their combined box, e.g. a whole column), with an optional `gap` (default 40). For `below` and `right_of`, an explicit `x` or `y` overrides the alignment. With automatic placement, `reserve: {w, h}` makes the free spot big enough for more items to follow (`board_md` uses it).
+Position means `x` and `y` (the top-left corner), **nothing** (the item is placed automatically in free space in the user's view, below the item drawn last, or else the first free spot scanning the view), or a **placement**: `below`, `right_of`, `above` or `left_of` an item id (or a list of ids: their combined box, e.g. a whole column), with an optional `gap` (default 40). For `below` and `right_of`, an explicit `x` or `y` overrides the alignment. With automatic placement, `reserve: {w, h}` makes the free spot big enough for more items to follow (`board_md` uses it). Placements also accept a group id (`below: "g4"`: below that whole answer), and `at_group: "g4"` puts the item at the top-left corner of answer g4, also right after it was erased (that is how `board_md` `replace` works). Any drawn item may get `step: n`: it stays hidden until the user reveals step n (Weiter button, N key, or `reveal`). The bar also has ◀ (Shift+N: hide the last step again), 🎥 (the camera follows each step) and, once all are shown, ✓ Fertig (ends the step mode; `reveal` with `done`).
+
+### The student's handwriting
+
+`board_state` lists the student's pen strokes as `handwriting` clusters (nearby strokes together) with `unread: true`. `handwriting` returns one small picture with only the ink of those clusters (dark on white, numbered, no board or toolbar), a fraction of a screenshot's size. Store what you read with `handwriting {ids, text}`: from then on `board_state` (and the prompt hook) shows it as the cluster's `text`, and strokes written later are counted in `unread_strokes`.
 
 The schemas with every field are in [`src/main/tools.js`](../src/main/tools.js).
 
@@ -177,6 +200,15 @@ Besides everything in mathjs (`derivative`, `simplify`, `rationalize`, `lusolve`
 | `deriv(f, x0, n)` | numerical first or second derivative |
 | `limit(f, x0)` | limits from the left and from the right |
 | `taylor('expr', x0, n)` | Taylor polynomial of degree n |
+
+### Checking a calculation
+
+`board_check` (`check` on the command line) takes the lines of a calculation, e.g. what the student wrote, and finds the first wrong line. Expressions (no `=`) must keep their value at random points; equations must keep their solutions: the solutions of each line (found numerically in [−60, 60], for random values of the other variables) must solve the other line and the other way round. So dropping a solution (`x² = 4` → `x = 2`) counts as wrong. Lines that start with `|` (like `| −3`) are notes. Simple LaTeX (`\frac`, `\cdot`, `²`, `√`) and implicit products like `2ab` are understood; inequalities are reported as `unsure`.
+
+```bash
+node tools/board.mjs check "2x + 8 = 4; | -8; 2x = 4; x = 2"
+# first_error: 3, line 3 "wrong": a solution of the line before is no solution of this one: {"x":-2}
+```
 
 ## HTTP API
 

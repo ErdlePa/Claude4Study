@@ -384,7 +384,9 @@
       let off = this.home.get(it.id);
       if (!off) {
         const box = it.type === "graph" ? { x: it.x, y: it.y, w: it.width, h: it.height } : it.bbox;
-        off = [box.x - it.x, box.y + box.h - it.y + 6 / this.board.cam.z];
+        // a diagram's box already holds the room for its bar below the drawing
+        const room = it.type === "diagram" ? Diagrams.info.get(it)?.barSpace ?? 0 : 0;
+        off = [box.x - it.x, box.y + box.h - room - it.y + (room ? Diagrams.BAR.gap : 6 / this.board.cam.z)];
         this.home.set(it.id, off);
       }
       return off;
@@ -423,9 +425,10 @@
       const [sx, sy] = this.board.worldToScreen(it.x + dx, it.y + dy);
       bar.el.style.left = `${sx}px`;
       bar.el.style.top = `${sy}px`;
-      bar.el.style.width = `${it.type === "graph" ? Math.max(220, Math.min(it.width * z, 520)) : 260}px`;
+      bar.el.style.width = `${it.type === "graph" ? Math.max(220, Math.min(it.width * z, 520)) : Diagrams.BAR.width}px`;
     }
     hasBar(it) {
+      if (it.pending) return false; // a step not revealed yet: its sliders appear with it
       return (it.type === "graph" && it.sliders_below) || (it.type === "diagram" && !it.link && it.exprs?.length > 0);
     }
     rowsOf(it) {

@@ -69,6 +69,9 @@
     t = Math.max(0, Math.min(1, t));
     return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
   }
+  const finite = (...v) => v.every(Number.isFinite);
+  const validCam = (c) => !!c && finite(c.x, c.y, c.z) && c.z > 0;
+  const validRect = (r) => !!r && finite(r.x, r.y, r.w, r.h) && r.w >= 0 && r.h >= 0;
   function bboxOfPoints(pts, pad = 0) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
@@ -138,6 +141,9 @@
       return [(cx - left) / this.cam.z + this.cam.x, (cy - top) / this.cam.z + this.cam.y];
     }
     applyCamera() {
+      // A bad box (NaN, infinite) must never reach the camera: it would stick and be saved.
+      if (!validCam(this.cam)) this.cam = this._goodCam ? { ...this._goodCam } : { x: -100, y: -100, z: 1 };
+      this._goodCam = { ...this.cam };
       const { x, y, z } = this.cam;
       this.world.setAttribute("transform", `scale(${z}) translate(${-x} ${-y})`);
       let step = 40;
@@ -166,6 +172,7 @@
       this._camSave = setTimeout(() => this.onChange?.(), 500);
     }
     animateCamera(target, ms = 800) {
+      if (!validCam(target)) return Promise.resolve();
       if (this.camAnim) this.camAnim.cancel = true;
       const from = { ...this.cam };
       const anim = { cancel: false };
@@ -198,12 +205,14 @@
       return { z, x: rect.x + rect.w / 2 - w / 2 / z, y: rect.y + rect.h / 2 - h / 2 / z };
     }
     showRect(rect, padding = 80, ms) {
+      if (!validRect(rect)) return Promise.resolve();
       const target = this.cameraFor(rect, padding);
       const dist = Math.hypot(target.x - this.cam.x, target.y - this.cam.y) * this.cam.z;
       return this.animateCamera(target, ms ?? Math.min(900, 350 + dist / 5));
     }
     // Keep Claude's new drawing in view, unless the student is busy elsewhere.
     async ensureVisible(b) {
+      if (!validRect(b)) return;
       if (performance.now() - this.lastUserInteraction < 2500) return;
       const v = this.viewRect();
       const m = 40 / this.cam.z;
@@ -234,6 +243,7 @@
     addItem(item, { animate = false, record = true } = {}) {
       const node = this.#render(item);
       node.dataset.id = item.id;
+      if (item.pending) node.classList.add("pending");
       this.world.appendChild(node);
       this.items.set(item.id, item);
       this.els.set(item.id, node);
@@ -324,6 +334,7 @@
       const old = this.els.get(it.id);
       const node = this.#render(it);
       node.dataset.id = it.id;
+      if (it.pending) node.classList.add("pending");
       if (old) old.replaceWith(node);
       else this.world.appendChild(node);
       this.els.set(it.id, node);
@@ -394,9 +405,10 @@
           if (g) seq.g = Math.max(seq.g, +g[1]);
         }
         this.seq = seq;
-        if (data.cam) { this.cam = data.cam; this.applyCamera(); }
+        if (validCam(data.cam)) { this.cam = data.cam; this.applyCamera(); }
       } finally {
         this.onChange = onChange;
+        this.onLoaded?.();
       }
     }
 
@@ -755,29 +767,45 @@
       for (let x = all.x + all.w + margin * 3; ; x += step * 4) if (free(x, y)) return { x: r1(x), y: r1(y) };
     }
 
-    // ---------------- summary for Claude ----------------
-    summarize({ brief = false } = {}) {
-      const v = this.viewRect();
-      const rb = (b) => [r1(b.x), r1(b.y), r1(b.w), r1(b.h)];
-      const entries = [];
-      // Group the student's pen strokes into clusters of nearby ink.
+    // The student's pen strokes, grouped into clusters of nearby ink, with what
+    // Claude has read in them (tool "handwriting": strokes carry tx = the key of
+    // their transcription, the first one the text).
+    inkClusters() {
       const strokes = [...this.items.values()].filter((i) => i.by === "user" && i.type === "stroke");
       const clusters = [];
       for (const s of strokes) {
         const grown = { x: s.bbox.x - 40, y: s.bbox.y - 40, w: s.bbox.w + 80, h: s.bbox.h + 80 };
         let hit = clusters.filter((c) => intersects(c.bbox, grown));
-        if (!hit.length) { clusters.push({ ids: [s.id], bbox: { ...s.bbox }, colors: new Set([s.color]) }); continue; }
+        if (!hit.length) { clusters.push({ ids: [s.id], bbox: { ...s.bbox } }); continue; }
         const base = hit[0];
-        base.ids.push(s.id); base.bbox = union(base.bbox, s.bbox); base.colors.add(s.color);
+        base.ids.push(s.id); base.bbox = union(base.bbox, s.bbox);
         for (const other of hit.slice(1)) {
           base.ids.push(...other.ids); base.bbox = union(base.bbox, other.bbox);
-          other.colors.forEach((c) => base.colors.add(c));
           clusters.splice(clusters.indexOf(other), 1);
         }
       }
       for (const c of clusters) {
+        const its = c.ids.map((id) => this.items.get(id));
+        const keys = [...new Set(its.map((it) => it.tx).filter(Boolean))];
+        const texts = keys.map((k) => this.items.get(k)?.transcript).filter(Boolean);
+        if (texts.length) c.transcript = texts.join(" ");
+        c.unread = its.filter((it) => !it.tx || !this.items.get(it.tx)?.transcript).length;
+      }
+      return clusters;
+    }
+
+    // ---------------- summary for Claude ----------------
+    summarize({ brief = false } = {}) {
+      const v = this.viewRect();
+      const rb = (b) => [r1(b.x), r1(b.y), r1(b.w), r1(b.h)];
+      const entries = [];
+      for (const c of this.inkClusters()) {
         const fresh = c.ids.some((id) => this.userChangedSinceTurn.has(id));
-        entries.push({ by: "student", type: "handwriting", strokes: c.ids.length, ids: c.ids.length <= 12 ? c.ids : `${c.ids[0]}…(${c.ids.length})`, bbox: rb(c.bbox), new: fresh || undefined });
+        const e = { by: "student", type: "handwriting", strokes: c.ids.length, ids: c.ids.length <= 12 ? c.ids : `${c.ids[0]}…(${c.ids.length})`, bbox: rb(c.bbox), new: fresh || undefined };
+        if (c.transcript) e.text = c.transcript;
+        if (c.unread && c.transcript) e.unread_strokes = c.unread; // written on since it was read
+        else if (c.unread) e.unread = true;
+        entries.push(e);
       }
       for (const it of this.items.values()) {
         if (it.by === "user" && it.type === "stroke") continue;
@@ -803,6 +831,7 @@
           if (it.exprs?.length) e.sliders = Object.entries(GraphEngine.variables(it)).map(([k, v]) => `${k} = ${+v.toPrecision(6)}`);
         }
         if (it.group) e.group = it.group;
+        if (it.pending) e.hidden_step = it.step;
         if (this.selection.has(it.id)) e.selected = true;
         if (it.by === "user" && this.userChangedSinceTurn.has(it.id)) e.new = true;
         entries.push(e);

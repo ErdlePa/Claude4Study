@@ -361,9 +361,12 @@
       item.group = currentGroup;
       groupLog.at(-1)?.added.add(item.id);
     }
+    const step = action?.input?.step;
+    if (Number.isFinite(step) && step > 0) { item.step = step; item.pending = true; }
     board.addItem(item);
     board.lastClaudeId = item.id;
-    if (!action?.fast && window.__mode !== "teach") {
+    if (item.pending) syncReveal();
+    else if (!action?.fast && window.__mode !== "teach") {
       board.els.get(item.id).style.visibility = "hidden";
       const show = () => { const n = board.els.get(item.id); if (n) n.style.visibility = ""; return n; };
       queueVisual(async () => {
@@ -377,7 +380,27 @@
 
   // x/y, or relative to another item: below / right_of / above / left_of (+ gap).
   // Without x/y or an anchor, the item goes into free space in the user's view.
+  // The combined box of items or whole answers ("g4"); answers erased in this
+  // session are remembered, so a new answer can take their place.
+  const erasedBoxes = new Map();
+  function boxOf(ids) {
+    let b = null;
+    for (const id of [ids].flat()) {
+      let bb = null;
+      if (/^g\d+$/.test(id)) {
+        for (const it of board.items.values()) if (it.group === id) bb = bb ? union(bb, it.bbox) : { ...it.bbox };
+        bb ??= erasedBoxes.get(id) ?? null;
+      } else bb = board.items.get(id)?.bbox ?? null;
+      if (!bb) throw new Error(`No item or answer with id ${id}`);
+      b = b ? union(b, bb) : { ...bb };
+    }
+    return b;
+  }
   function place(input, size) {
+    if (input.at_group) {
+      const b = boxOf(input.at_group);
+      return { x: b.x, y: b.y };
+    }
     const anchorId = input.below ?? input.right_of ?? input.above ?? input.left_of;
     if (!anchorId) {
       if (Number.isFinite(input.x) && Number.isFinite(input.y)) return { x: input.x, y: input.y };
@@ -385,13 +408,8 @@
       const r = input.reserve; // room for a whole answer that starts with this item
       return board.findFreeSpot(Math.max(s.w, r?.w ?? 0), Math.max(s.h, r?.h ?? 0), input.gap ?? 40);
     }
-    // An anchor can be one id or several (then their combined box, e.g. a whole column).
-    let b = null;
-    for (const id of [anchorId].flat()) {
-      const a = board.items.get(id);
-      if (!a) throw new Error(`No item with id ${id}`);
-      b = b ? union(b, a.bbox) : { ...a.bbox };
-    }
+    // An anchor can be one id or several (then their combined box, e.g. a whole column), or an answer (group id).
+    const b = boxOf(anchorId);
     const gap = input.gap ?? 40;
     if (input.below) return { x: input.x ?? b.x, y: b.y + b.h + gap };
     if (input.right_of) return { x: b.x + b.w + gap, y: input.y ?? b.y };
@@ -419,6 +437,340 @@
   }
   function refreshPanel(id) {
     if (panel.id === id) panel.refresh();
+  }
+
+  // ---------------- annotations: arrows and marks between existing items ----------------
+  // Where the line from the centre of box b towards point q leaves b (padded).
+  function edgePoint(b, q, pad = 10) {
+    const c = [b.x + b.w / 2, b.y + b.h / 2];
+    const d = [q[0] - c[0], q[1] - c[1]];
+    const hw = b.w / 2 + pad, hh = b.h / 2 + pad;
+    const t = Math.min(Math.abs(d[0]) > 1e-9 ? hw / Math.abs(d[0]) : Infinity, Math.abs(d[1]) > 1e-9 ? hh / Math.abs(d[1]) : Infinity, 1);
+    return [c[0] + d[0] * t, c[1] + d[1] * t];
+  }
+  const MARK_COLORS = { arrow: "orange", double_arrow: "orange", line: "orange", box: "yellow", circle: "yellow", underline: "yellow", strike: "red", cross: "red", check: "green" };
+  async function annotate(input, action) {
+    const ink = color(input.color ?? MARK_COLORS[input.kind]);
+    const from = boxOf(input.from);
+    const out = [];
+    const add = async (item) => { const r = await draw(item, action); out.push(r); return r; };
+    const r1 = (v) => Math.round(v);
+    let labelAt = null, labelDir = [1, 0];
+    if (["arrow", "double_arrow", "line"].includes(input.kind)) {
+      const to = boxOf(input.to);
+      const ca = [from.x + from.w / 2, from.y + from.h / 2], cb = [to.x + to.w / 2, to.y + to.h / 2];
+      let p = edgePoint(from, cb), q = edgePoint(to, ca);
+      let d = [q[0] - p[0], q[1] - p[1]], L = Math.hypot(...d) || 1, n = [-d[1] / L, d[0] / L];
+      let bend = input.bend ?? 0, m = null;
+      // Items close above each other (e.g. two lines of a derivation): an arc on the right side.
+      if (!bend && L < 60 && Math.abs(cb[1] - ca[1]) > Math.abs(cb[0] - ca[0])) {
+        const right = Math.max(from.x + from.w, to.x + to.w) + 14;
+        p = [right, ca[1]];
+        q = [right, cb[1]];
+        m = [right + 30 + 0.25 * Math.abs(q[1] - p[1]), (p[1] + q[1]) / 2];
+        bend = 1;
+      }
+      if (bend) {
+        // a curved arrow: quadratic Bézier, head drawn with the same path
+        m ??= [(p[0] + q[0]) / 2 + n[0] * bend * L, (p[1] + q[1]) / 2 + n[1] * bend * L];
+        const pts = [];
+        for (let i = 0; i <= 24; i++) {
+          const t = i / 24, a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c = t * t;
+          pts.push([r1(a * p[0] + b * m[0] + c * q[0]), r1(a * p[1] + b * m[1] + c * q[1])]);
+        }
+        const head = (tip, prev) => {
+          const u = [tip[0] - prev[0], tip[1] - prev[1]], l = Math.hypot(...u) || 1, uu = [u[0] / l, u[1] / l];
+          const hl = 16, hw = 7;
+          return [[r1(tip[0] - uu[0] * hl - uu[1] * hw), r1(tip[1] - uu[1] * hl + uu[0] * hw)], tip, [r1(tip[0] - uu[0] * hl + uu[1] * hw), r1(tip[1] - uu[1] * hl - uu[0] * hw)]];
+        };
+        let all = pts;
+        if (input.kind !== "line") all = [...all, ...head(pts.at(-1), pts.at(-3)).slice(0, 1), pts.at(-1), head(pts.at(-1), pts.at(-3))[2]];
+        if (input.kind === "double_arrow") { const h = head(pts[0], pts[2]); all = [h[0], pts[0], h[2], ...all]; }
+        await add({ type: "path", points: all, color: ink, width: 3, closed: false, smooth: false });
+        labelAt = [(p[0] + 2 * m[0] + q[0]) / 4, (p[1] + 2 * m[1] + q[1]) / 4];
+        const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], out = [labelAt[0] - mid[0], labelAt[1] - mid[1]], ol = Math.hypot(...out) || 1;
+        labelDir = [out[0] / ol, out[1] / ol]; // away from the chord, on the bulge's side
+      } else {
+        await add({ type: "shape", kind: input.kind, x1: r1(p[0]), y1: r1(p[1]), x2: r1(q[0]), y2: r1(q[1]), color: ink, width: 3, fill: null, dashed: !!input.dashed });
+        labelAt = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        labelDir = n[0] < 0 ? [-n[0], -n[1]] : n; // prefer the right-hand side
+      }
+    } else {
+      const b = from, pad = 10;
+      const shape = (kind, x1, y1, x2, y2) => add({ type: "shape", kind, x1: r1(x1), y1: r1(y1), x2: r1(x2), y2: r1(y2), color: ink, width: 3, fill: null, dashed: !!input.dashed });
+      if (input.kind === "box") await shape("rect", b.x - pad, b.y - pad, b.x + b.w + pad, b.y + b.h + pad);
+      else if (input.kind === "circle") await shape("ellipse", b.x - pad * 2.5, b.y - pad * 2, b.x + b.w + pad * 2.5, b.y + b.h + pad * 2);
+      else if (input.kind === "underline") await shape("line", b.x, b.y + b.h + 6, b.x + b.w, b.y + b.h + 6);
+      else if (input.kind === "strike") await shape("line", b.x - 4, b.y + b.h * 0.75, b.x + b.w + 4, b.y + b.h * 0.25);
+      else {
+        // ✔ / ✘ right of the item
+        const size = Math.max(28, Math.min(56, b.h));
+        const t = { type: "text", text: input.kind === "check" ? "✔" : "✘", size, color: ink, maxWidth: 200 };
+        const m = board.measureText(t);
+        Object.assign(t, { x: r1(b.x + b.w + 14), y: r1(b.y + b.h / 2 - m.h / 2) });
+        await add(t);
+      }
+      const last = out.at(-1).bbox; // [x, y, w, h]
+      labelAt = [last[0] + last[2] + 8, last[1] + last[3] / 2];
+      labelDir = [1, 0];
+    }
+    if (input.label) {
+      const t = { type: "text", text: input.label, size: 22, color: ink, maxWidth: 360 };
+      const m = board.measureText(t);
+      const off = 10 + Math.abs(labelDir[0]) * m.w / 2 + Math.abs(labelDir[1]) * m.h / 2;
+      Object.assign(t, { x: r1(labelAt[0] + labelDir[0] * off - m.w / 2), y: r1(labelAt[1] + labelDir[1] * off - m.h / 2) });
+      if (labelDir[0] === 1 && labelDir[1] === 0) t.x = r1(labelAt[0]);
+      await add(t);
+    }
+    const box = out.map((r) => ({ x: r.bbox[0], y: r.bbox[1], w: r.bbox[2], h: r.bbox[3] })).reduce((a, b) => union(a, b));
+    return { id: out[0].id, ids: out.map((r) => r.id), bbox: bboxOut(box) };
+  }
+
+  // ---------------- the student's handwriting ----------------
+  const meetsBox = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  // One small picture of only the ink (dark on white, numbered clusters), instead of a screenshot.
+  function inkPicture(clusters) {
+    const PAD = 14, LABEL = 34, MAXW = 760, MAXH = 240;
+    const parts = clusters.map((c) => {
+      const s = Math.min(1.5, MAXW / Math.max(1, c.bbox.w), MAXH / Math.max(1, c.bbox.h));
+      return { c, s, w: c.bbox.w * s, h: c.bbox.h * s };
+    });
+    const W = Math.ceil(Math.max(200, ...parts.map((p) => p.w)) + LABEL + 2 * PAD);
+    const H = Math.ceil(parts.reduce((a, p) => a + p.h + 2 * PAD, 0));
+    const cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    const g = cv.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+    g.lineCap = g.lineJoin = "round";
+    let y = 0;
+    parts.forEach((p, i) => {
+      g.fillStyle = "#999"; g.font = "16px sans-serif"; g.fillText(`#${i + 1}`, 6, y + PAD + 16);
+      if (i) { g.strokeStyle = "#ddd"; g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+      for (const id of p.c.ids) {
+        const it = board.items.get(id);
+        if (!it?.points?.length) continue;
+        // light inks (white, yellow) would vanish on white paper
+        const hex = /^#([0-9a-f]{6})$/i.exec(it.color ?? "")?.[1];
+        const lum = hex ? (0.3 * parseInt(hex.slice(0, 2), 16) + 0.59 * parseInt(hex.slice(2, 4), 16) + 0.11 * parseInt(hex.slice(4, 6), 16)) / 255 : 1;
+        g.strokeStyle = lum > 0.55 ? "#111" : it.color;
+        g.globalAlpha = it.opacity ?? 1;
+        g.lineWidth = Math.max(1.5, (it.width ?? 3) * p.s);
+        g.beginPath();
+        it.points.forEach((q, k) => {
+          const X = LABEL + PAD + (q[0] - p.c.bbox.x) * p.s, Y = y + PAD + (q[1] - p.c.bbox.y) * p.s;
+          k ? g.lineTo(X, Y) : g.moveTo(X, Y);
+        });
+        if (it.points.length === 1) g.lineTo(LABEL + PAD + (it.points[0][0] - p.c.bbox.x) * p.s + 0.1, y + PAD + (it.points[0][1] - p.c.bbox.y) * p.s);
+        g.stroke();
+        g.globalAlpha = 1;
+      }
+      y += p.h + 2 * PAD;
+    });
+    return cv.toDataURL("image/png").split(",")[1];
+  }
+  function handwriting(input) {
+    if (input.text !== undefined) {
+      const strokes = (input.ids ?? []).map((id) => board.items.get(id)).filter((it) => it?.type === "stroke");
+      if (!strokes.length) return { error: "Give the stroke ids of the handwriting (ids)" };
+      const key = strokes[0].id;
+      strokes.forEach((it, i) => board.updateItem(it.id, { tx: key, transcript: i === 0 ? input.text : undefined }, { record: false, by: "claude" }));
+      return { stored: strokes.length };
+    }
+    const v = board.viewRect();
+    let clusters = board.inkClusters();
+    if (input.ids?.length) clusters = clusters.filter((c) => c.ids.some((id) => input.ids.includes(id)));
+    else clusters = clusters.filter((c) => meetsBox(c.bbox, v) && (input.all || c.unread));
+    if (!clusters.length) return { error: input.ids?.length ? "No handwriting with those ids" : "No unread handwriting in view (all: true reads all)" };
+    clusters = clusters.slice(0, 8);
+    return {
+      image: inkPicture(clusters),
+      clusters: clusters.map((c, i) => ({ n: i + 1, ids: c.ids, bbox: bboxOut(c.bbox), ...(c.transcript ? { transcript: c.transcript } : {}) })),
+      hint: "Store what you read: handwriting {ids, text}",
+    };
+  }
+
+  // ---------------- tidy: answers apart, or lined up ----------------
+  function tidy(input) {
+    const gap = input.gap ?? 60;
+    const num = (g) => +g.slice(1);
+    let groups = input.groups?.length ? [...input.groups] : [...new Set([...board.items.values()].filter((it) => it.by === "claude" && it.group).map((it) => it.group))];
+    groups = groups.filter((g) => [...board.items.values()].some((it) => it.group === g)).sort((a, b) => num(a) - num(b));
+    if (!groups.length) return { error: "No answers to tidy" };
+    const set = new Set(groups);
+    const boxes = new Map(groups.map((g) => [g, boxOf(g)]));
+    const moves = {};
+    if (input.layout === "column" || input.layout === "row") {
+      const first = boxes.get(groups[0]);
+      let cur = input.layout === "column" ? first.y : first.x;
+      for (const g of groups) {
+        const b = boxes.get(g);
+        const [dx, dy] = input.layout === "column" ? [first.x - b.x, cur - b.y] : [cur - b.x, first.y - b.y];
+        if (dx || dy) moves[g] = [Math.round(dx), Math.round(dy)];
+        cur += (input.layout === "column" ? b.h : b.w) + gap;
+      }
+    } else {
+      const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      const fixed = [...board.items.values()].filter((it) => !set.has(it.group)).map((it) => it.bbox);
+      const placed = [];
+      for (const g of groups) {
+        const b = { ...boxes.get(g) };
+        const y0 = b.y;
+        for (let k = 0; k < 500; k++) {
+          const hit = [...fixed, ...placed].find((o) => meets({ x: b.x - gap / 2, y: b.y - gap / 2, w: b.w + gap, h: b.h + gap }, o));
+          if (!hit) break;
+          b.y = hit.y + hit.h + gap;
+        }
+        placed.push(b);
+        if (b.y !== y0) moves[g] = [0, Math.round(b.y - y0)];
+      }
+    }
+    for (const [g, [dx, dy]] of Object.entries(moves)) {
+      const ids = [...board.items.values()].filter((it) => it.group === g).map((it) => it.id);
+      ids.forEach(remember);
+      board.moveItems(ids, dx, dy);
+    }
+    return { moved: moves };
+  }
+
+  // ---------------- step-by-step reveal ----------------
+  // A bar at the bottom while an answer has steps (items drawn with step):
+  // ◀ hides the last shown step again, Weiter ▶ shows the next one, 🎥 lets the camera
+  // follow the step, and once all are shown ✓ ends it (the steps become plain items).
+  const revealBar = document.createElement("div");
+  revealBar.id = "reveal-bar";
+  revealBar.className = "hidden";
+  const rbtn = (cls, title, onclick) => { const b = document.createElement("button"); b.className = cls; b.title = title; b.onclick = onclick; revealBar.appendChild(b); return b; };
+  const backBtn = rbtn("rv-back", "Einen Schritt zurück (Shift+N)", () => reveal("back"));
+  const nextBtn = rbtn("rv-next", "Nächster Schritt (N)", () => reveal("next"));
+  const doneBtn = rbtn("rv-done", "Fertig: Weiter/Zurück ausblenden", () => reveal("done"));
+  const camBtn = rbtn("rv-cam", "Kamera fährt mit", () => {
+    follow = !follow;
+    try { localStorage.setItem("reveal-follow", follow ? "1" : "0"); } catch {}
+    syncReveal();
+  });
+  let follow = localStorage.getItem("reveal-follow") !== "0";
+  revealBar.addEventListener("pointerdown", (e) => e.stopPropagation());
+  $("board-wrap").appendChild(revealBar);
+
+  const stepKey = (it) => [+(/^g(\d+)$/.exec(it.group ?? "")?.[1] ?? 0), it.step];
+  const byKey = (a, b) => a[0] - b[0] || a[1] - b[1];
+  const sameKey = (k) => (it) => { const j = stepKey(it); return j[0] === k[0] && j[1] === k[1]; };
+  const stepped = () => [...board.items.values()].filter((it) => it.step);
+  function syncReveal() {
+    const all = stepped();
+    const hidden = all.filter((it) => it.pending);
+    const shown = all.filter((it) => !it.pending);
+    revealBar.classList.toggle("hidden", !all.length);
+    const left = new Set(hidden.map((it) => stepKey(it).join(":"))).size;
+    nextBtn.textContent = `Weiter ▶ (${left})`;
+    nextBtn.classList.toggle("hidden", !left);
+    doneBtn.textContent = "✓ Fertig";
+    doneBtn.classList.toggle("hidden", !!left);
+    backBtn.textContent = "◀";
+    backBtn.disabled = !shown.length;
+    camBtn.textContent = "🎥";
+    camBtn.classList.toggle("on", follow);
+    camBtn.title = follow ? "Kamera fährt mit (an)" : "Kamera fährt mit (aus)";
+  }
+  // The camera goes to a step: centred at the current zoom, zoomed out only if it doesn't fit.
+  function showStep(ids) {
+    if (!follow || !ids.length) return;
+    const boxes = ids.map((id) => board.items.get(id)?.bbox).filter(Boolean);
+    if (!boxes.length) return;
+    const b = boxes.reduce((u, x) => union(u, x));
+    const v = board.viewRect(), m = 60 / board.cam.z;
+    if (b.w + 2 * m <= v.w && b.h + 2 * m <= v.h) {
+      const z = board.cam.z, { w, h } = board.viewSize;
+      return board.animateCamera({ z, x: b.x + b.w / 2 - w / 2 / z, y: b.y + b.h / 2 - h / 2 / z }, 450);
+    }
+    return board.showRect(b, 60, 500);
+  }
+  function reveal(which) {
+    const all = stepped();
+    const pending = all.filter((it) => it.pending);
+    const shown = all.filter((it) => !it.pending);
+    let ids = [];
+    if (which === "reset") {
+      for (const it of shown) board.updateItem(it.id, { pending: true }, { record: false, by: "claude" });
+      syncReveal();
+      return [];
+    }
+    if (which === "done") {
+      // only once everything is shown: the steps become ordinary items
+      if (pending.length) return [];
+      for (const it of shown) board.updateItem(it.id, { step: undefined }, { record: false, by: "claude" });
+      syncReveal();
+      return shown.map((it) => it.id);
+    }
+    if (which === "back") {
+      if (!shown.length) return [];
+      const last = shown.map(stepKey).sort(byKey).at(-1);
+      ids = shown.filter(sameKey(last)).map((it) => it.id);
+      for (const id of ids) board.updateItem(id, { pending: true }, { record: false, by: "claude" });
+      // the camera goes back to the step that is now the last one shown
+      const rest = shown.filter((it) => !ids.includes(it.id));
+      if (rest.length) {
+        const prev = rest.map(stepKey).sort(byKey).at(-1);
+        queueVisual(() => showStep(rest.filter(sameKey(prev)).map((it) => it.id)));
+      }
+      syncReveal();
+      return ids;
+    }
+    if (which === "all") ids = pending.map((it) => it.id);
+    else if (pending.length) ids = pending.filter(sameKey(pending.map(stepKey).sort(byKey)[0])).map((it) => it.id);
+    for (const id of ids) board.updateItem(id, { pending: undefined }, { record: false, by: "claude" });
+    if (ids.length) queueVisual(async () => {
+      const live = ids.filter((id) => board.items.has(id));
+      if (follow) await showStep(live);
+      else for (const id of live) await board.ensureVisible(board.items.get(id).bbox);
+      for (const id of live) await board.animateItem(id);
+    });
+    syncReveal();
+    return ids;
+  }
+  window.addEventListener("keydown", (e) => {
+    if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey || revealBar.classList.contains("hidden")) return;
+    const k = e.key.toLowerCase();
+    // N: next step, Shift+N: back (B is already the table tool)
+    if (k !== "n") return;
+    if (e.shiftKey) { if (!backBtn.disabled) { e.preventDefault(); reveal("back"); } }
+    else if (!nextBtn.classList.contains("hidden")) { e.preventDefault(); reveal("next"); }
+  });
+  board.onLoaded = syncReveal;
+  syncReveal(); // the first board was loaded before this existed
+
+  // ---------------- copy items or whole answers ----------------
+  function copyItems(input, action) {
+    const want = new Set(input.ids ?? []);
+    const groups = new Set(input.groups ?? []);
+    const source = input.from_items ?? [...board.items.values()];
+    const picked = source.filter((it) => want.has(it.id) || (it.group && groups.has(it.group)));
+    if (!picked.length) return { error: "Nothing to copy: no items with those ids or groups" };
+    const map = new Map();
+    const copies = picked.map((it) => {
+      const c = structuredClone(it);
+      delete c.bbox; delete c.pending; delete c.tx; delete c.transcript;
+      c.id = board.nextId("claude");
+      map.set(it.id, c.id);
+      c.by = "claude";
+      if (currentGroup) { c.group = currentGroup; groupLog.at(-1)?.added.add(c.id); } else delete c.group;
+      return c;
+    });
+    for (const c of copies) if (c.link) c.link = map.get(c.link) ?? (board.items.get(c.link)?.type === "graph" ? c.link : undefined);
+    // graphs first, so linked diagrams find their sliders
+    copies.sort((a, b) => (a.type === "graph" ? -1 : 0) - (b.type === "graph" ? -1 : 0));
+    for (const c of copies) board.addItem(c);
+    board.refreshLinked();
+    const ids = copies.map((c) => c.id);
+    const b = boxOf(ids);
+    const { x, y } = place(input, () => ({ w: b.w, h: b.h }));
+    board.moveItems(ids, x - b.x, y - b.y);
+    board.lastClaudeId = ids.at(-1);
+    const nb = boxOf(ids);
+    queueVisual(() => board.ensureVisible(nb));
+    const mine = new Set(ids), inner = { x: nb.x + 4, y: nb.y + 4, w: nb.w - 8, h: nb.h - 8 };
+    const hits = [...board.items.values()].filter((o) => !mine.has(o.id) && meetsBox(inner, o.bbox)).map((o) => o.id);
+    return { ids, bbox: bboxOut(nb), ...(hits.length ? { overlaps: hits.slice(0, 8) } : {}) };
   }
 
   async function runAction(action) {
@@ -569,13 +921,15 @@
         let rows = null;
         if (input.sliders) { rows = sliderRows(input.sliders); if (rows.error) return rows; }
         if (!Diagrams.KINDS.includes(input.kind)) return { error: `Unknown diagram kind "${input.kind}" (${Diagrams.KINDS.join(", ")})` };
-        const { kind, scale, color: ink, link, sliders, x, y, below, right_of, above, left_of, gap, reserve, ...params } = input;
+        const { kind, scale, color: ink, link, sliders, x, y, below, right_of, above, left_of, gap, reserve, at_group, step, ...params } = input;
         if (link && board.items.get(link)?.type !== "graph") return { error: `link: ${link} is not a coordinate system` };
         const d = { type: "diagram", kind, scale: scale ?? 1, color: color(ink), params };
         if (link) d.link = link;
         else if (rows?.length) d.exprs = rows;
         Object.assign(d, place(input, () => board.sizeOf(d)));
         const r = await draw(d, action);
+        const failed = Diagrams.info.get(d)?.error;
+        if (failed) { board.removeItems([r.id], { record: false, by: "claude" }); return { error: `diagram ${kind}: ${failed}` }; }
         const values = { ...Diagrams.info.get(d)?.values };
         if (values.unresolved) { r.warning = `Could not compute ${values.unresolved.join(", ")} (unknown variables? give them as sliders, or link a coordinate system that has them)`; delete values.unresolved; }
         if (Object.keys(values).length) r.values = values;
@@ -633,12 +987,23 @@
         await visualChain;
         return { image: await captureView({ ui: !!input.ui }), info: { view: bboxOut(board.viewRect()) } };
       case "erase": {
+        for (const g of input.groups ?? []) { try { erasedBoxes.set(g, boxOf(g)); } catch {} }
         const ids = withGroups(input);
         ids.forEach(remember);
         const erased = board.removeItems(ids, { by: "claude" });
         board.select([...board.selection].filter((id) => board.items.has(id)));
         return { erased };
       }
+      case "annotate":
+        return annotate(input, action);
+      case "handwriting":
+        return handwriting(input);
+      case "tidy":
+        return tidy(input);
+      case "reveal":
+        return { revealed: reveal(input.which ?? "next") };
+      case "copy_items":
+        return copyItems(input, action);
       case "move_items": {
         const ids = withGroups(input);
         ids.forEach(remember);

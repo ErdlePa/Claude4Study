@@ -3,12 +3,27 @@
 // (Pro/Max subscription), so no API key is needed. The project's .mcp.json,
 // .claude/settings.json and prompt hook are picked up as usual, so the board tools
 // and the board state work exactly like in a terminal session.
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
 
 const PROJECT_DIR = path.join(__dirname, "..", "..");
+
+// The chat is not kept: Claude Code writes each session to
+// <config>/projects/<project folder with every non-alphanumeric character as "-">/<id>.jsonl
+// (+ a folder <id>/ for large tool results). The app deletes its own sessions when a new
+// conversation starts and when it quits. Their ids are noted in a small file first, so
+// what a crash leaves behind is removed at the next start. While the app runs the files
+// stay, so a stopped answer or the fast switch can resume the conversation.
+const SESSIONS_DIR = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects",
+  path.resolve(PROJECT_DIR).replace(/[^a-zA-Z0-9]/g, "-"));
+const isSessionId = (id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id));
+function eraseSession(id) {
+  if (!isSessionId(id)) return;
+  try { fs.rmSync(path.join(SESSIONS_DIR, `${id}.jsonl`), { force: true }); } catch {}
+  try { fs.rmSync(path.join(SESSIONS_DIR, id), { recursive: true, force: true }); } catch {}
+}
 
 // The native installer puts claude(.exe) in ~/.local/bin, which is often not on PATH for GUI apps.
 function claudeCommand() {
@@ -18,7 +33,18 @@ function claudeCommand() {
 
 const needsLoginText = (t) => /not logged in|must be logged in|please run .*login|invalid api key|failed to authenticate/i.test(String(t || ""));
 
-function startClaude({ send }) {
+function startClaude({ send, sessionsFile }) {
+  // ids of the app's sessions that still have to be deleted
+  const readIds = () => { try { return JSON.parse(fs.readFileSync(sessionsFile, "utf8")).filter(isSessionId); } catch { return []; } };
+  const writeIds = (ids) => { try { fs.writeFileSync(sessionsFile, JSON.stringify([...new Set(ids)])); } catch {} };
+  const note = (id) => { if (sessionsFile && !readIds().includes(id)) writeIds([...readIds(), id]); };
+  const forget = (ids) => {
+    for (const id of ids) eraseSession(id);
+    if (sessionsFile) writeIds(readIds().filter((x) => !ids.includes(x)));
+  };
+  // left over from a crash
+  if (sessionsFile) forget(readIds());
+
   let proc = null;
   let buf = "";
   let busy = false;
@@ -93,7 +119,7 @@ function startClaude({ send }) {
     } catch {
       return;
     }
-    if (m.session_id) sessionId = m.session_id;
+    if (m.session_id && m.session_id !== sessionId) { sessionId = m.session_id; note(sessionId); }
     if (m.type === "stream_event") {
       const ev = m.event || {};
       if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") { streamed = true; emit({ type: "text", text: ev.delta.text }); }
@@ -128,10 +154,14 @@ function startClaude({ send }) {
         emit({ type: "done" });
       }
       warmSoon();
+      return p;
     },
     newSession() {
-      this.stop();
+      const old = sessionId;
       sessionId = null;
+      const p = this.stop();
+      // delete the old conversation once its process is gone (it may still write)
+      if (old) { if (p && p.exitCode === null) p.once("exit", () => forget([old])); else forget([old]); }
     },
     // Start the process before the first question, so CLI, MCP server and session are ready.
     warm() { ensure(); },
@@ -140,10 +170,18 @@ function startClaude({ send }) {
       fast = !!f;
       if (!busy) this.stop(); // restarts (prewarmed) with the new model
     },
+    // On quit: end the process right away (synchronously), then delete the conversation.
     dispose() {
       disposed = true;
       clearTimeout(warmTimer);
-      this.stop();
+      const p = proc;
+      proc = null;
+      if (p) {
+        if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(p.pid), "/T", "/F"], { windowsHide: true });
+        else p.kill("SIGKILL");
+      }
+      if (sessionsFile) forget(readIds());
+      else if (sessionId) eraseSession(sessionId);
     },
   };
   return api;

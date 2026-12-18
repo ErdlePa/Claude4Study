@@ -71,6 +71,7 @@ const boards = {
   list: () => store.list(),
   current: () => store.load(store.currentId),
   find: (key) => store.find(key),
+  load: (id) => store.load(id),
   open(id) {
     flushSave();
     const data = store.load(id);
@@ -159,7 +160,7 @@ ipcMain.on("chat-warm", () => claude?.warm());
 
 app.whenReady().then(() => {
   remote = startRemote({ send: (m) => win?.webContents.send("remote-event", m) });
-  claude = startClaude({ send: (m) => win?.webContents.send("chat-event", m) });
+  claude = startClaude({ send: (m) => win?.webContents.send("chat-event", m), sessionsFile: path.join(app.getPath("userData"), "chat-sessions.json") });
   store = new BoardStore(path.join(app.getPath("userData"), "boards"), { trash: (f) => shell.trashItem(f) });
   createWindow();
   // Sign-in is offered when the chat or Remote Control report a login error (auth.status is not

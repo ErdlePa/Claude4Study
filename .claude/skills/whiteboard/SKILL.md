@@ -22,11 +22,18 @@ The whiteboard tools come from the `whiteboard` MCP server (`mcp__whiteboard__*`
    ---
    graph: x(t) = x_0 + v_0 t - g t^2/2; x_0 = 10; v_0 = 5; g = 9.81 | x 0..2.5 | xl t in s | yl x in m | panel
    ```
-   `#`/`##` headings, plain lines (consecutive lines = one block), `$$…$$`, `!` result, `>` note, `[red]` colour prefix, `|` tables, `graph:` rows separated by `;` with options `x a..b`, `y a..b`, `xl`, `yl`, `title`, `w`, `h`, `eq`, `pi`, `nogrid`, `panel`; `---` starts a column to the right. Use `board_do` for anything else (arrows, shapes, paths, `graph_update`, `edit_item`); there, leave out `x`/`y` for automatic placement or use `below` / `right_of`.
+   `#`/`##` headings, plain lines (consecutive lines = one block), `$$…$$`, `!` result, `>` note, `[red]` colour prefix, `|` tables, `graph:` rows separated by `;` with options `x a..b`, `y a..b`, `xl`, `yl`, `title`, `w`, `h`, `eq`, `pi`, `nogrid`, `panel`; `diagram:`; `---` starts a column to the right.
+   **Arrows and marks in the same call:** end a line with `{#name}`, then `@-> a b label` (arrow; between lines right above each other it becomes an arc on the right, the classic "−3" note), `@~> a b`, `@<-> a b`, `@box r`, `@circle r`, `@underline r`, `@strike r`, `@check r`, `@cross r` (targets may also be ids on the board: `u3`, `c12`, `g4`).
+   **Step by step:** a line `...` hides everything after it until the user clicks Weiter ▶ (or presses N; ◀ / Shift+N goes back a step, the camera follows if 🎥 is on); several `...` make several steps. Good for exercises: the question first, the solution after `...`.
+   **Corrections:** `board_md` with `replace: "g4"` redraws answer g4 in place (the old one is erased, `undo_answer` restores it); `append: "g4"` continues below it. Use `board_do` only for what markup can't do (sketches with paths, `graph_update`, `edit_item`).
 3. **Check numbers** with `board_calc` (or the values that `graph` returns) before writing them. Never draw curves by hand: use `graph`.
 4. **Read the results instead of looking.** A result with `latex_error` means the formula did not render: fix it with `edit_item`. `overlaps: [ids]` means the item covers others: `move_items` it (or them). Take a screenshot (`board_screenshot`) only when the user refers to their handwriting or a sketch's look matters. The image comes back directly.
 
 **References inside one call:** give an action `"name": "eq"` and use `"@eq"` later wherever an id goes (`below`, `right_of`, `above`, `left_of`, `id`, `ids`); `"@prev"` is the item drawn just before.
+
+**The student's handwriting:** clusters in the board state with `unread: true` haven't been read. Call `handwriting` (no arguments): one small picture of only the ink, much cheaper than a screenshot. Then store what you read: `handwriting {ids, text}`; later board states show it as `text`. To check their calculation, give the lines to `board_check`: it returns the first wrong line with a counterexample. Mark it with `board_md` (`@cross u12 …`) or `annotate`.
+
+**Tidy up:** `tidy` pushes your answers apart until nothing overlaps (or lines them up: `layout: "column"`). `copy_items` reuses an answer (`groups`) from this board or another (`from_board`) instead of drawing it again.
 
 **Answers are groups:** each call returns a `group` (e.g. `"g4"`). To redo an answer, `erase` with `groups: ["g4"]` and draw it again; to make room, `move_items` with `groups`. When the user says "undo that" / "nimm das zurück", call `undo_answer` (it also restores what that answer changed). The user's ↶C button (Alt+Z) does the same.
 

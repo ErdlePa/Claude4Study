@@ -6,7 +6,7 @@
 import fs from "fs";
 import { createRequire } from "module";
 import { call } from "./client.mjs";
-import { calc } from "./calc.mjs";
+import { calc, checkSteps } from "./calc.mjs";
 import { mdToActions } from "./md.mjs";
 
 const require = createRequire(import.meta.url);
@@ -37,11 +37,20 @@ const EXTRA_TOOLS = [
       "'diagram: incline | angle 30 | forces gravity normal friction | label.gravity $m\\vec g$' (physics sketches, see the diagram tool; " +
       "'| sliders phi0 = 0.4 [0..1]; l = 1; g = 9.81; t = 0 [0..10]' gives the diagram its own slider bar (▶ plays) without a coordinate system, " +
       "'| link' instead drives it by the sliders of the answer's graph; circuits: " +
-      "'diagram: circuit | elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch | current I'), '---' starts a new column to the right. " +
+      "'diagram: circuit | elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch | current I'; also triangle, numberline, venn, molecule, feynman), '---' starts a new column to the right. " +
+      "Name a block with '{#name}' at the end of its line; then arrows and marks in the same answer: '@-> a b label' (arrow a→b, label at the middle; " +
+      "lines right above each other get an arc on the right), '@~> a b' (curved), '@<-> a b', '@-- a b', '@box a label', '@circle a', '@underline a', '@strike a', " +
+      "'@check a', '@cross a' (targets: names, or ids on the board like c12, u3, g4). A line '...' makes the rest appear step by step (the user clicks Next / presses N). " +
+      "replace: \"g4\" redraws answer g4 in its place (old one erased); append: \"g4\" continues below answer g4. " +
       "Returns the group, each item's id and bbox, and problems (latex_error, overlaps, graph row errors).",
     inputSchema: {
       type: "object",
-      properties: { md: { type: "string" }, ...fastProp },
+      properties: {
+        md: { type: "string", description: "The whole answer in the markup above (this field is named md)" },
+        replace: { type: "string", description: "Group id of an earlier answer to replace in place" },
+        append: { type: "string", description: "Group id of an earlier answer to continue below" },
+        ...fastProp,
+      },
       required: ["md"],
     },
   },
@@ -99,6 +108,18 @@ const EXTRA_TOOLS = [
     inputSchema: { type: "object", properties: { expressions: { type: "string" } }, required: ["expressions"] },
   },
   {
+    name: "board_check",
+    description:
+      "Check a calculation line by line (e.g. the student's, after reading it): expressions must keep their value, equations their solutions " +
+      "(tested numerically, also with several variables). Returns first_error (line number or null) and per line ok / wrong (with a counterexample) / unsure / note. " +
+      "Lines like '| -3' are notes; plain math or simple LaTeX (\\frac, \\cdot, ², √) is fine.",
+    inputSchema: {
+      type: "object",
+      properties: { steps: { type: "array", items: { type: "string" }, description: "The lines in order, e.g. [\"2x + 3 = 7\", \"2x = 4\", \"x = 2\"]" } },
+      required: ["steps"],
+    },
+  },
+  {
     name: "boards",
     description:
       "Manage saved whiteboards: list them, open one (by id or part of its name), start a new one, rename one, " +
@@ -143,7 +164,11 @@ async function runTool(name, args = {}) {
   }
   switch (name) {
     case "board_md": {
-      const { actions, warnings } = mdToActions(args.md ?? "");
+      // The markup goes in "md"; take a near-miss name too instead of silently drawing nothing.
+      const md = [args.md, args.markdown, args.text, args.content].find((v) => typeof v === "string" && v.trim());
+      if (!md) return { error: `board_md: nothing to draw: give the answer's markup in "md" (got ${Object.keys(args).join(", ") || "no fields"})` };
+      const { actions, warnings } = mdToActions(md, { replace: args.replace, append: args.append });
+      if (!actions.length) return { error: "board_md: the markup produced nothing to draw" };
       const out = await call("POST", "/actions", { actions, fast: !!args.fast });
       // Short answer: what was drawn, and anything that needs fixing.
       const seen = new Set();
@@ -172,6 +197,8 @@ async function runTool(name, args = {}) {
     }
     case "board_calc":
       return calc(args.expressions ?? "");
+    case "board_check":
+      return checkSteps(args.steps ?? []);
     case "boards": {
       const a = args.action;
       if (a === "list") return call("GET", "/boards");
@@ -203,7 +230,9 @@ async function handle(msg) {
             instructions:
               "Tools for the Claude4Study whiteboard (the app must be running: npm start). Answer fast: the board state (mode study/teach) " +
               "usually comes with the user's message; otherwise board_state. Write a whole answer with one board_md call (compact markup); " +
-              "use board_do or the single tools only for sketches, arrows and changes. Use graph rows for every plot. Results report latex_error and overlaps.",
+              "arrows and marks between blocks go in the same board_md ('@-> a b'); board_md replace/append redraws or continues an answer; " +
+              "handwriting reads the student's ink cheaply (store what you read); board_check checks a calculation; tidy removes overlaps. " +
+              "Use board_do or the single tools only for sketches and changes. Use graph rows for every plot. Results report latex_error and overlaps.",
           },
         });
       case "ping":

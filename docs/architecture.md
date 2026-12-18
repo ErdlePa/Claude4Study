@@ -27,7 +27,7 @@ Claude Code ──▶ tools/mcp-server.mjs ─┐
 | `src/renderer/board.js` | the infinite canvas: camera, items, rendering, the user's tools, selection, undo, the summary for Claude |
 | `src/renderer/graph.js` | coordinate systems: parsing, evaluating and drawing rows (incl. the ODE solver) |
 | `src/renderer/graph3d.js` | 3D coordinate systems (`dim: 3`): projection, surfaces, marching tetrahedra, curves |
-| `src/renderer/diagrams.js` | physics diagrams (inclined plane, pendulum, spring, circuit, lens, …) |
+| `src/renderer/diagrams.js` | diagrams: physics (inclined plane, pendulum, spring, circuit, lens, …), Feynman diagrams, triangle, number line, Venn diagram, molecule |
 | `src/renderer/graph-ui.js` | the expression panel of a selected coordinate system |
 | `src/renderer/richtext.js` | text with `$…$` / `$$…$$` to HTML with KaTeX |
 | `src/renderer/app.js` | wires everything together and runs Claude's actions |
@@ -37,7 +37,7 @@ Claude Code ──▶ tools/mcp-server.mjs ─┐
 | `tools/board.mjs` | the command line |
 | `.mcp.json`, `.claude/settings.json` | registers the MCP server for Claude Code, allows its tools and sets up the prompt hook |
 | `.claude/skills/whiteboard/SKILL.md` | the skill with the fast workflow and recipes |
-| `tools/calc.mjs` | the calculator behind `board.mjs calc` |
+| `tools/calc.mjs` | the calculator behind `board.mjs calc` and the step checker behind `board_check` |
 
 ## How an action flows
 
@@ -61,6 +61,8 @@ A board is `{cam, seq, items}`. Each item has an `id` (`u…` for the user's, `c
 | `graph` | `x`, `y`, `width`, `height`, `view {x_min, x_max, y_min, y_max}`, `exprs [{text, color, hidden, label, slider}]`, settings |
 | `pin` | `x`, `y`, `n`, `r`, `color` |
 | `diagram` | `x`, `y`, `kind`, `scale`, `color`, `params` (the kind's parameters, numbers or expressions), `link` (id of a graph whose sliders drive it), `exprs` (its own slider rows, as in a graph, when not linked) |
+
+Any item may also carry `step` and `pending` (drawn with `step: n`, hidden until revealed with the Weiter button, N or `reveal`; ◀ / Shift+N hides the last shown step again, 🎥 lets the camera follow each step, and ✓ Fertig (once all are shown) drops `step`, so the controls disappear). The student's strokes carry `tx` (the id of the stroke that holds the transcription of their cluster) and, on that stroke, `transcript` (what Claude read there, tool `handwriting`).
 | `plot` | older function plots, kept so old boards still render |
 
 ## Data folder
