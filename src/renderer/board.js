@@ -69,6 +69,9 @@
     t = Math.max(0, Math.min(1, t));
     return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
   }
+  const finite = (...v) => v.every(Number.isFinite);
+  const validCam = (c) => !!c && finite(c.x, c.y, c.z) && c.z > 0;
+  const validRect = (r) => !!r && finite(r.x, r.y, r.w, r.h) && r.w >= 0 && r.h >= 0;
   function bboxOfPoints(pts, pad = 0) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
@@ -138,6 +141,9 @@
       return [(cx - left) / this.cam.z + this.cam.x, (cy - top) / this.cam.z + this.cam.y];
     }
     applyCamera() {
+      // A bad box (NaN, infinite) must never reach the camera: it would stick and be saved.
+      if (!validCam(this.cam)) this.cam = this._goodCam ? { ...this._goodCam } : { x: -100, y: -100, z: 1 };
+      this._goodCam = { ...this.cam };
       const { x, y, z } = this.cam;
       this.world.setAttribute("transform", `scale(${z}) translate(${-x} ${-y})`);
       let step = 40;
@@ -166,6 +172,7 @@
       this._camSave = setTimeout(() => this.onChange?.(), 500);
     }
     animateCamera(target, ms = 800) {
+      if (!validCam(target)) return Promise.resolve();
       if (this.camAnim) this.camAnim.cancel = true;
       const from = { ...this.cam };
       const anim = { cancel: false };
@@ -198,12 +205,14 @@
       return { z, x: rect.x + rect.w / 2 - w / 2 / z, y: rect.y + rect.h / 2 - h / 2 / z };
     }
     showRect(rect, padding = 80, ms) {
+      if (!validRect(rect)) return Promise.resolve();
       const target = this.cameraFor(rect, padding);
       const dist = Math.hypot(target.x - this.cam.x, target.y - this.cam.y) * this.cam.z;
       return this.animateCamera(target, ms ?? Math.min(900, 350 + dist / 5));
     }
     // Keep Claude's new drawing in view, unless the student is busy elsewhere.
     async ensureVisible(b) {
+      if (!validRect(b)) return;
       if (performance.now() - this.lastUserInteraction < 2500) return;
       const v = this.viewRect();
       const m = 40 / this.cam.z;
@@ -396,7 +405,7 @@
           if (g) seq.g = Math.max(seq.g, +g[1]);
         }
         this.seq = seq;
-        if (data.cam) { this.cam = data.cam; this.applyCamera(); }
+        if (validCam(data.cam)) { this.cam = data.cam; this.applyCamera(); }
       } finally {
         this.onChange = onChange;
         this.onLoaded?.();

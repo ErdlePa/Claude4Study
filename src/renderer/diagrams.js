@@ -1015,6 +1015,12 @@
     for (const [k] of bad) delete params[k]; // drawn with the default instead
     const values = fn(S, params) ?? {};
     if (bad.length) values.unresolved = bad.map(([k]) => k);
+    // Nothing drawn (e.g. an unknown preset): its box would be infinite or NaN and drag the camera with it.
+    if (!S.pts.length) {
+      const msg = values.warning ?? `nothing to draw for ${it.kind} with these parameters`;
+      info.set(it, { texts: [], values, error: msg });
+      throw new Error(msg);
+    }
     const xs = S.pts.map((q) => q[0]), ys = S.pts.map((q) => q[1]);
     const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
     const pad = 6;

@@ -862,6 +862,8 @@
         else if (rows?.length) d.exprs = rows;
         Object.assign(d, place(input, () => board.sizeOf(d)));
         const r = await draw(d, action);
+        const failed = Diagrams.info.get(d)?.error;
+        if (failed) { board.removeItems([r.id], { record: false, by: "claude" }); return { error: `diagram ${kind}: ${failed}` }; }
         const values = { ...Diagrams.info.get(d)?.values };
         if (values.unresolved) { r.warning = `Could not compute ${values.unresolved.join(", ")} (unknown variables? give them as sliders, or link a coordinate system that has them)`; delete values.unresolved; }
         if (Object.keys(values).length) r.values = values;
