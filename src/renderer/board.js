@@ -297,6 +297,10 @@
       const items = ids.map((id) => this.items.get(id)).filter(Boolean).map((it) => structuredClone(it));
       this.undoStack.push({ type: "snapshot", items, absent: ids.filter((id) => !this.items.has(id)) });
     }
+    // Redraw the diagrams linked to a coordinate system, once all items are there.
+    refreshLinked() {
+      for (const d of this.items.values()) if (d.type === "diagram" && d.link && this.items.has(d.link)) this.#rerender(d);
+    }
     // Put saved copies of items back (replacing the current version, or adding it again).
     restoreItems(saved) {
       for (const s of saved) {
@@ -306,6 +310,7 @@
           this.#rerender(it);
         } else this.addItem(it, { record: false });
       }
+      this.refreshLinked();
       this.onChange?.();
       this.updateSelectionOverlay();
     }
@@ -378,6 +383,7 @@
         this.clear();
         if (!data) return;
         for (const it of data.items ?? []) this.addItem(it, { record: false });
+        this.refreshLinked(); // diagrams may come before the graph whose sliders drive them
         // Continue numbering after the highest existing id, so new items never reuse an id.
         const seq = { u: 0, c: 0, g: 0, ...(data.seq ?? {}) };
         for (const it of this.items.values()) {

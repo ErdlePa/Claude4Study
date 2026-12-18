@@ -140,9 +140,10 @@ export function mdToActions(md) {
     else if (t.startsWith("> ")) push({ kind: "note", text: t.slice(2) });
     else if (/^graph\s*:/i.test(t)) push({ kind: "graph", spec: t.replace(/^graph\s*:/i, "") });
     else if (/^diagram\s*:/i.test(t)) push({ kind: "diagram", spec: t.replace(/^diagram\s*:/i, "") });
-    else if (t.startsWith("$$")) {
+    else if (t.startsWith("$$") && (t.indexOf("$$", 2) < 0 || t.endsWith("$$"))) {
+      // display formula, possibly over several lines (a line like "$$a$$ text" is plain text)
       let tex = t;
-      while (!(tex.length > 2 && tex.endsWith("$$")) && i + 1 < lines.length) tex += "\n" + lines[++i].trim();
+      while (tex.indexOf("$$", 2) < 0 && i + 1 < lines.length) tex += "\n" + lines[++i].trim();
       push({ kind: "math", text: tex.replace(/\n/g, " ") });
     } else if (t.startsWith("|")) {
       const rows = [cells(t)];
@@ -223,7 +224,9 @@ export function mdToActions(md) {
     const target = actions.slice(i + 1).find((x) => x.tool === "graph")?.name ?? graphs.filter((n) => actions.findIndex((x) => x.name === n) < i).at(-1);
     if (!target) { warnings.push("diagram: link needs a graph: line in the same answer"); continue; }
     const params = {};
-    for (const [k, val] of Object.entries(a.input)) if (typeof val === "string" && !["kind", "orientation", "current"].includes(k) && !/^(below|right_of|above|left_of)$/.test(k)) { params[k] = val; delete a.input[k]; }
+    // only parameters that are expressions move; colours, options and placement stay
+    const KEEP = ["kind", "orientation", "current", "color", "path_color", "object_color", "image_color", "ray_color", "below", "right_of", "above", "left_of"];
+    for (const [k, val] of Object.entries(a.input)) if (typeof val === "string" && !KEEP.includes(k)) { params[k] = val; delete a.input[k]; }
     actions.push({ tool: "edit_item", input: { id: `@${a.name}`, link: `@${target}`, params } });
   }
   // The first item looks for free space big enough for the whole answer.
