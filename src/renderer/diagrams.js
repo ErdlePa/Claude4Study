@@ -11,6 +11,11 @@
 //   circuit     a loop of elements (battery, resistor, capacitor, …), parallel groups
 //   lens        thin lens: object, image (computed), the three principal rays
 //   minkowski   spacetime diagram: x, ct, light lines, the moving frame (x', ct') for β = v/c, events
+//   triangle    any triangle from three values (sides/angles): angles, heights, medians, in-/circumcircle
+//   numberline  number line with points and (open/closed, infinite) intervals
+//   venn        2 or 3 sets, regions shaded by a set expression like "A ∩ B'"
+//   molecule    structural formula: presets (water, ethanol, benzene, …) or atoms + bonds
+//   feynman     Feynman diagrams: presets (ee_mumu, compton, beta_decay, …) or vertices + lines
 //
 // Linked to a coordinate system (item.link = its id), numeric parameters may be
 // expressions in its slider variables, e.g. angle: "phi0*cos(sqrt(g/l)*t)*180/pi",
@@ -586,8 +591,404 @@
     return values;
   }
 
+  // ---------------- geometry ----------------
+  // Triangle from any three of a, b, c (sides) and alpha, beta, gamma (degrees) that fix it.
+  // a = BC (opposite A), b = CA, c = AB. Local units: the longest extent is ~380 px.
+  function triangle(S, p) {
+    const s = S.s, lab = p.labels;
+    const sides = [p.a, p.b, p.c].map((x) => (Number.isFinite(x) && x > 0 ? x : null));
+    const ang = [p.alpha, p.beta, p.gamma].map((x) => (Number.isFinite(x) && x > 0 ? rad(x) : null));
+    const given = sides.filter((x) => x).length + ang.filter((x) => x).length;
+    let warning;
+    if (given < 3 || !sides.some((x) => x)) { sides.splice(0, 3, null, null, 6); ang.splice(0, 3, rad(50), rad(60), null); if (given) warning = "needs three values incl. a side: drew c = 6, α = 50°, β = 60°"; }
+    for (let round = 0; round < 6; round++) {
+      const nA = ang.filter((x) => x !== null).length;
+      if (nA === 2) { const i = ang.indexOf(null); ang[i] = Math.PI - ang.reduce((t, x) => t + (x ?? 0), 0); }
+      if (sides.every((x) => x !== null) && ang.some((x) => x === null)) {
+        for (let i = 0; i < 3; i++) {
+          const [x, y, z] = [sides[i], sides[(i + 1) % 3], sides[(i + 2) % 3]];
+          ang[i] = Math.acos(Math.max(-1, Math.min(1, (y * y + z * z - x * x) / (2 * y * z))));
+        }
+      }
+      // two sides and the angle between them
+      for (let i = 0; i < 3; i++) {
+        const j = (i + 1) % 3, k = (i + 2) % 3;
+        if (sides[i] === null && sides[j] !== null && sides[k] !== null && ang[i] !== null)
+          sides[i] = Math.sqrt(sides[j] ** 2 + sides[k] ** 2 - 2 * sides[j] * sides[k] * Math.cos(ang[i]));
+      }
+      // law of sines from a known pair
+      const pair = [0, 1, 2].find((i) => sides[i] !== null && ang[i] !== null);
+      if (pair !== undefined) {
+        const ratio = sides[pair] / Math.sin(ang[pair]);
+        for (let j = 0; j < 3; j++) {
+          if (ang[j] === null && sides[j] !== null) {
+            const v = sides[j] / ratio;
+            if (v > 1 + 1e-9) { warning = "no such triangle (law of sines gives sin > 1)"; break; }
+            ang[j] = Math.asin(Math.min(1, v));
+            if (sides[j] > sides[pair] && ang[pair] < Math.PI / 2) warning ??= "ambiguous (SSA): drew the acute solution";
+          } else if (sides[j] === null && ang[j] !== null) sides[j] = ratio * Math.sin(ang[j]);
+        }
+      }
+    }
+    if (sides.some((x) => !(x > 0)) || ang.some((x) => !(x > 0))) {
+      warning = "these values don't fix a triangle";
+      sides.splice(0, 3, 5, 4, 3); ang.splice(0, 3, Math.PI / 2, Math.asin(0.8), Math.asin(0.6));
+    }
+    if (sides[0] + sides[1] <= sides[2] || sides[1] + sides[2] <= sides[0] || sides[0] + sides[2] <= sides[1]) warning = "triangle inequality violated";
+    const [a, b, c] = sides, [A0] = ang;
+    const P = { A: [0, 0], B: [c, 0], C: [b * Math.cos(A0), b * Math.sin(A0)] };
+    const xs = Object.values(P).map((q) => q[0]), ys = Object.values(P).map((q) => q[1]);
+    const k = (380 * s) / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1e-9);
+    const Q = (q) => [q[0] * k, -q[1] * k];
+    const [pA, pB, pC] = [P.A, P.B, P.C].map(Q);
+    const G = mul(add(add(pA, pB), pC), 1 / 3);
+    const show = new Set(p.show ?? ["angles", "sides"]);
+    S.path([pA, pB, pC], { close: true, fill: "#5aa9f5", opacity: 0.12 });
+    const out = (q) => unit(sub(q, G));
+    const name = { A: pA, B: pB, C: pC };
+    for (const [n, q] of Object.entries(name)) S.label(L(lab, n, `$${n}$`), q, out(q), { size: 22 });
+    const fmt = (x) => +x.toPrecision(4);
+    const sideLab = [[pB, pC, "a", a], [pC, pA, "b", b], [pA, pB, "c", c]];
+    for (const [u, v, n, len0] of sideLab) {
+      const m = mul(add(u, v), 0.5), nn = perp(unit(sub(v, u)));
+      const o = Math.sign((nn[0] * (m[0] - G[0]) + nn[1] * (m[1] - G[1])) || 1);
+      const text = L(lab, n, show.has("sides") && (p[n] === undefined) ? `$${n} = ${fmt(len0)}$` : `$${n}$`);
+      S.label(text, m, mul(nn, o), { size: 20, color: "#c3c8cf" });
+    }
+    const angs = [[pA, pB, pC, "alpha", "\\alpha", ang[0]], [pB, pC, pA, "beta", "\\beta", ang[1]], [pC, pA, pB, "gamma", "\\gamma", ang[2]]];
+    if (show.has("angles")) {
+      for (const [v, q1, q2, key, tex, val] of angs) {
+        const r = 34 * s;
+        const d1 = unit(sub(q1, v)), d2 = unit(sub(q2, v));
+        const deg = (val * 180) / Math.PI;
+        const text = L(lab, key, p[key] === undefined ? `$${tex} = ${fmt(deg)}°$` : `$${tex}$`);
+        if (Math.abs(deg - 90) < 0.05) {
+          const c1 = add(v, mul(d1, r * 0.6)), c2 = add(v, mul(d2, r * 0.6));
+          S.path([c1, add(c1, mul(d2, r * 0.6)), c2], { color: "#f5d547", w: S.lw * 0.8 });
+          S.circle(add(v, mul(add(d1, d2), r * 0.3)), 2 * s, { fill: "#f5d547", color: "#f5d547" });
+          S.label(text, add(v, mul(unit(add(d1, d2)), r * 1.1)), unit(add(d1, d2)), { color: "#f5d547", size: 18 });
+        } else S.arc(v, r, d1, d2, { color: "#f5d547", label: text });
+      }
+    }
+    const foot = (v, u, w) => { const d = sub(w, u), t = ((v[0] - u[0]) * d[0] + (v[1] - u[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]); return [add(u, mul(d, t)), t]; };
+    if (show.has("heights")) {
+      for (const [v, u, w, n] of [[pA, pB, pC, "a"], [pB, pC, pA, "b"], [pC, pA, pB, "c"]]) {
+        const [f, t] = foot(v, u, w);
+        if (t < 0) S.path([u, f], { color: "#8a9099", dash: true, w: S.lw * 0.6 });
+        if (t > 1) S.path([w, f], { color: "#8a9099", dash: true, w: S.lw * 0.6 });
+        S.path([v, f], { color: "#b08cf0", dash: true, w: S.lw * 0.8 });
+        const du = unit(sub(w, u)), dv = unit(sub(v, f)), m = 9 * s;
+        S.path([add(f, mul(du, m)), add(add(f, mul(du, m)), mul(dv, m)), add(f, mul(dv, m))], { color: "#b08cf0", w: S.lw * 0.6 });
+        S.label(L(lab, `h_${n}`, `$h_${n}$`), mul(add(v, f), 0.5), perp(dv), { color: "#b08cf0", size: 18 });
+      }
+    }
+    if (show.has("medians")) for (const [v, u, w] of [[pA, pB, pC], [pB, pC, pA], [pC, pA, pB]]) S.path([v, mul(add(u, w), 0.5)], { color: "#6ccf7f", dash: true, w: S.lw * 0.7 });
+    const R = a / (2 * Math.sin(ang[0])), area = 0.5 * b * c * Math.sin(ang[0]), r = (2 * area) / (a + b + c);
+    if (show.has("bisectors") || show.has("incircle")) {
+      const I = mul(add(add(mul(pA, a), mul(pB, b)), mul(pC, c)), 1 / (a + b + c));
+      if (show.has("bisectors")) for (const v of [pA, pB, pC]) S.path([v, add(v, mul(unit(sub(I, v)), len(sub(I, v)) * 1.35))], { color: "#f39c4a", dash: true, w: S.lw * 0.7 });
+      if (show.has("incircle")) { S.circle(I, r * k, { color: "#f39c4a", w: S.lw * 0.8 }); S.circle(I, 2.5 * s, { fill: "#f39c4a", color: "#f39c4a" }); }
+    }
+    if (show.has("circumcircle")) {
+      const d = 2 * (pA[0] * (pB[1] - pC[1]) + pB[0] * (pC[1] - pA[1]) + pC[0] * (pA[1] - pB[1]));
+      const n2 = (q) => q[0] * q[0] + q[1] * q[1];
+      const U = [(n2(pA) * (pB[1] - pC[1]) + n2(pB) * (pC[1] - pA[1]) + n2(pC) * (pA[1] - pB[1])) / d, (n2(pA) * (pC[0] - pB[0]) + n2(pB) * (pA[0] - pC[0]) + n2(pC) * (pB[0] - pA[0])) / d];
+      S.circle(U, R * k, { color: "#5ad6e0", w: S.lw * 0.8 });
+      S.circle(U, 2.5 * s, { fill: "#5ad6e0", color: "#5ad6e0" });
+    }
+    if (show.has("area")) S.label(L(lab, "area", `$A = ${fmt(area)}$`), G, [0, 0], { size: 18 });
+    const vals = { a: fmt(a), b: fmt(b), c: fmt(c), alpha: fmt((ang[0] * 180) / Math.PI), beta: fmt((ang[1] * 180) / Math.PI), gamma: fmt((ang[2] * 180) / Math.PI), area: fmt(area), perimeter: fmt(a + b + c), circumradius: fmt(R), inradius: fmt(r) };
+    if (warning) vals.warning = warning;
+    return vals;
+  }
+
+  // Number line with points and intervals.
+  function numberline(S, p) {
+    const s = S.s, lab = p.labels;
+    const inf = (v, d) => (v === undefined ? d : typeof v === "number" ? v : /^-\s*(inf|∞|infinity)/i.test(v) ? -Infinity : /^\+?\s*(inf|∞|infinity)/i.test(v) ? Infinity : Number(v));
+    const from = inf(p.from, -5), to = inf(p.to, 5);
+    const tick = p.tick > 0 ? p.tick : Math.pow(10, Math.floor(Math.log10((to - from) / 5 || 1)));
+    const k = (560 * s) / (to - from || 1);
+    const X = (x) => (Math.max(from - (to - from) * 0.06, Math.min(to + (to - from) * 0.06, x)) - from) * k;
+    S.arrow([X(from) - 16 * s, 0], [X(to) + 26 * s, 0], { label: L(lab, "x", ""), labelSide: -1 });
+    const n = Math.round((to - from) / tick);
+    const every = Math.ceil(n / 20);
+    for (let i = 0; i <= n; i++) {
+      const x = from + i * tick, X0 = X(x);
+      S.path([[X0, -6 * s], [X0, 6 * s]], { w: S.lw * 0.7 });
+      if (i % every === 0) S.label(`$${+x.toPrecision(6)}$`, [X0, 8 * s], [0, 1], { size: 16, color: "#c3c8cf" });
+    }
+    const PAL = ["#5aa9f5", "#f39c4a", "#6ccf7f", "#f28fc4", "#b08cf0"];
+    (p.intervals ?? []).forEach((iv, i) => {
+      const col = S.color(iv.color, PAL[i % PAL.length]);
+      const a = inf(iv.from, -Infinity), b = inf(iv.to, Infinity), y = -(14 + 16 * i) * s;
+      const xa = Number.isFinite(a) ? X(a) : X(from) - 10 * s, xb = Number.isFinite(b) ? X(b) : X(to) + 20 * s;
+      if (Number.isFinite(b)) S.path([[xa, y], [xb, y]], { color: col, w: S.lw * 2 });
+      else S.arrow([xa, y], [xb, y], { color: col, w: S.lw * 2 });
+      if (!Number.isFinite(a)) S.arrow([xb, y], [xa, y], { color: col, w: S.lw * 2 });
+      for (const [v, x, open] of [[a, xa, iv.open_left], [b, xb, iv.open_right]]) {
+        if (!Number.isFinite(v)) continue;
+        S.circle([x, y], 5 * s, { color: col, fill: open ? "#1d1f23" : col, w: S.lw * 0.8 });
+        S.path([[x, y], [x, 0]], { color: col, dash: true, w: S.lw * 0.5 });
+      }
+      if (iv.label) S.label(iv.label, [Math.min(xa, xb) - 8 * s, y], [-1, 0], { color: col, size: 18 });
+    });
+    for (const pt of p.points ?? []) {
+      const q = typeof pt === "number" ? { x: pt } : pt;
+      const col = S.color(q.color, "#f5d547");
+      S.circle([X(q.x), 0], 5.5 * s, { color: col, fill: q.open ? "#1d1f23" : col });
+      if (q.label) S.label(q.label, [X(q.x), -(10 + 16 * (p.intervals?.length ?? 0)) * s], [0, -1], { color: col, size: 18 });
+    }
+    return {};
+  }
+
+  // Venn diagram of 2 or 3 sets with shaded regions given by a set expression.
+  function parseSetExpr(src, names) {
+    const toks = String(src).replace(/\\cap|∩|&/g, " & ").replace(/\\cup|∪|\|/g, " | ").replace(/\\setminus|\\\\|∖|\\/g, " - ").replace(/\^c|\^\{c\}|ᶜ|\\complement/g, "'")
+      .replace(/\\emptyset|∅/g, " 0 ").replace(/[()']/g, (c) => ` ${c} `).replace(/\$/g, "").trim().split(/\s+/).filter(Boolean);
+    let i = 0;
+    const peek = () => toks[i], next = () => toks[i++];
+    const atom = () => {
+      const t = next();
+      let f;
+      if (t === "(") { f = union(); if (next() !== ")") throw new Error("missing )"); }
+      else if (t === "0") f = () => false;
+      else if (t === "U" || t === "Ω" || t === "G") f = () => true;
+      else {
+        const j = names.indexOf(t);
+        if (j < 0) throw new Error(`unknown set "${t}" (sets: ${names.join(", ")})`);
+        f = (code) => code[j];
+      }
+      while (peek() === "'") { next(); const g = f; f = (code) => !g(code); }
+      return f;
+    };
+    const inter = () => { let f = atom(); while (peek() === "&") { next(); const a = f, b = atom(); f = (c) => a(c) && b(c); } return f; };
+    const union = () => {
+      let f = inter();
+      while (peek() === "|" || peek() === "-") {
+        const op = next(), a = f, b = inter();
+        f = op === "|" ? (c) => a(c) || b(c) : (c) => a(c) && !b(c);
+      }
+      return f;
+    };
+    const f = union();
+    if (i < toks.length) throw new Error(`unexpected "${toks[i]}"`);
+    return f;
+  }
+  function venn(S, p) {
+    const s = S.s, lab = p.labels;
+    let names = p.sets ?? ["A", "B"];
+    if (typeof names === "string") names = names.split(/[\s,]+/).filter(Boolean);
+    names = names.slice(0, 3).map((n) => String(n).replace(/\$/g, ""));
+    if (names.length < 2) names = ["A", "B"];
+    const r = 105 * s;
+    const C = names.length === 2 ? [[-62 * s, 0], [62 * s, 0]] : [[-58 * s, -34 * s], [58 * s, -34 * s], [0, 64 * s]];
+    const box = { x: -r - 105 * s, y: -r - (names.length === 3 ? 70 : 40) * s, w: 2 * r + 210 * s, h: 2 * r + (names.length === 3 ? 170 : 80) * s };
+    const uid = "vn" + Math.random().toString(36).slice(2, 9);
+    const defs = el("defs");
+    C.forEach((c, i) => { const cp = el("clipPath", { id: `${uid}c${i}` }); cp.appendChild(el("circle", { cx: c[0], cy: c[1], r })); defs.appendChild(cp); });
+    S.g.appendChild(defs);
+    const shadeList = [p.shade ?? []].flat().filter(Boolean);
+    const col = S.color(p.shade_color, "#5aa9f5");
+    let funcs = [], error;
+    try { funcs = shadeList.map((e) => parseSetExpr(e, names)); } catch (e) { error = e.message; }
+    const regions = [];
+    for (let m = 0; m < 1 << names.length; m++) {
+      const code = names.map((_, j) => !!(m & (1 << j)));
+      if (!funcs.some((f) => f(code))) continue;
+      regions.push(code.map((b, j) => (b ? names[j] : names[j] + "'")).join("∩"));
+      const mask = el("mask", { id: `${uid}m${m}` });
+      mask.appendChild(el("rect", { x: box.x, y: box.y, width: box.w, height: box.h, fill: "white" }));
+      C.forEach((c, j) => { if (!code[j]) mask.appendChild(el("circle", { cx: c[0], cy: c[1], r, fill: "black" })); });
+      defs.appendChild(mask);
+      let node = el("rect", { x: box.x, y: box.y, width: box.w, height: box.h, fill: col, "fill-opacity": 0.45, mask: `url(#${uid}m${m})` });
+      C.forEach((c, j) => { if (code[j]) { const g = el("g", { "clip-path": `url(#${uid}c${j})` }); g.appendChild(node); node = g; } });
+      S.g.appendChild(node);
+    }
+    S.path([[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.h], [box.x, box.y + box.h]], { close: true, w: S.lw * 0.8 });
+    S.label(L(lab, "universe", `$${p.universe ?? "U"}$`), [box.x + 8 * s, box.y + box.h - 8 * s], [1, -1], { size: 20 });
+    const SET_COLORS = ["#f2f2f2", "#f2f2f2", "#f2f2f2"];
+    C.forEach((c, j) => {
+      S.circle(c, r, { color: SET_COLORS[j] });
+      const d = names.length === 2 ? (j ? [1, -1] : [-1, -1]) : [[-1, -1], [1, -1], [0, 1]][j];
+      S.label(L(lab, names[j], `$${names[j]}$`), add(c, mul(unit(d), r * 1.02)), unit(d), { size: 22 });
+    });
+    return error ? { warning: `shade: ${error}` } : { shaded_regions: regions };
+  }
+
+  // ---------------- chemistry ----------------
+  const MOLECULES = {
+    water: { atoms: [["O", 0, 0, 2], ["H", -0.8, -0.6], ["H", 0.8, -0.6]], bonds: [[0, 1], [0, 2]] },
+    ammonia: { atoms: [["N", 0, 0, 1], ["H", -0.95, -0.3], ["H", 0.95, -0.3], ["H", 0, -1]], bonds: [[0, 1], [0, 2], [0, 3]] },
+    methane: { atoms: [["C", 0, 0], ["H", -1, 0], ["H", 1, 0], ["H", 0, 1], ["H", 0, -1]], bonds: [[0, 1], [0, 2], [0, 3], [0, 4]] },
+    co2: { atoms: [["O", -1.1, 0, 2], ["C", 0, 0], ["O", 1.1, 0, 2]], bonds: [[0, 1, 2], [1, 2, 2]] },
+    o2: { atoms: [["O", 0, 0, 2], ["O", 1.1, 0, 2]], bonds: [[0, 1, 2]] },
+    n2: { atoms: [["N", 0, 0, 1], ["N", 1.1, 0, 1]], bonds: [[0, 1, 3]] },
+    hcl: { atoms: [["H", 0, 0], ["Cl", 1.2, 0, 3]], bonds: [[0, 1]] },
+    ethanol: {
+      atoms: [["C", 0, 0], ["C", 1, 0], ["O", 2, 0, 2], ["H", 2.8, 0.45], ["H", -1, 0], ["H", 0, 1], ["H", 0, -1], ["H", 1, 1], ["H", 1, -1]],
+      bonds: [[0, 1], [1, 2], [2, 3], [0, 4], [0, 5], [0, 6], [1, 7], [1, 8]],
+    },
+    ethene: { atoms: [["C", 0, 0], ["C", 1.2, 0], ["H", -0.55, 0.85], ["H", -0.55, -0.85], ["H", 1.75, 0.85], ["H", 1.75, -0.85]], bonds: [[0, 1, 2], [0, 2], [0, 3], [1, 4], [1, 5]] },
+    ethyne: { atoms: [["H", -1, 0], ["C", 0, 0], ["C", 1.2, 0], ["H", 2.2, 0]], bonds: [[0, 1], [1, 2, 3], [2, 3]] },
+    benzene: (() => {
+      const atoms = [], bonds = [];
+      for (let i = 0; i < 6; i++) { const a = (Math.PI / 3) * i + Math.PI / 2; atoms.push(["C", Math.cos(a), Math.sin(a)]); }
+      for (let i = 0; i < 6; i++) { const a = (Math.PI / 3) * i + Math.PI / 2; atoms.push(["H", 1.9 * Math.cos(a), 1.9 * Math.sin(a)]); bonds.push([i, (i + 1) % 6, i % 2 ? 1 : 2], [i, i + 6]); }
+      return { atoms, bonds };
+    })(),
+    acetic_acid: {
+      atoms: [["C", 0, 0], ["C", 1, 0], ["O", 1.55, 0.85, 2], ["O", 1.55, -0.85, 2], ["H", 2.5, -0.85], ["H", -1, 0], ["H", 0, 1], ["H", 0, -1]],
+      bonds: [[0, 1], [1, 2, 2], [1, 3], [3, 4], [0, 5], [0, 6], [0, 7]],
+    },
+  };
+  const ELEMENT_COLORS = { O: "#ef5b5b", N: "#5aa9f5", H: "#c3c8cf", Cl: "#6ccf7f", F: "#6ccf7f", Br: "#c0703a", S: "#f5d547", P: "#f39c4a", Na: "#b08cf0", K: "#b08cf0" };
+  function molecule(S, p) {
+    const s = S.s, k = 72 * s;
+    const preset = MOLECULES[String(p.preset ?? "").toLowerCase()];
+    if (p.preset && !preset) return { warning: `unknown preset "${p.preset}" (${Object.keys(MOLECULES).join(", ")})` };
+    const src = preset ?? { atoms: p.atoms ?? [], bonds: p.bonds ?? [] };
+    let atoms = src.atoms.map((a) => (Array.isArray(a) ? { el: a[0], x: a[1], y: a[2], lone: a[3] } : { ...a }));
+    if (!atoms.length) atoms = MOLECULES.water.atoms.map((a) => ({ el: a[0], x: a[1], y: a[2], lone: a[3] }));
+    const bonds = (preset ? src.bonds : p.bonds ?? []).map((b) => (Array.isArray(b) ? { i: b[0], j: b[1], order: b[2] ?? 1 } : { order: 1, ...b }));
+    const hideH = p.hydrogens === false;
+    const P = atoms.map((a) => [a.x * k, -a.y * k]);
+    const shown = atoms.map((a) => !(hideH && a.el === "H"));
+    const R = 13 * Math.min(1.3, Math.max(0.8, s)); // room around a letter
+    for (const b of bonds) {
+      if (!shown[b.i] || !shown[b.j] || !P[b.i] || !P[b.j]) continue;
+      const u = unit(sub(P[b.j], P[b.i])), n = perp(u);
+      const p0 = add(P[b.i], mul(u, R)), p1 = sub(P[b.j], mul(u, R));
+      const off = 4.5 * s;
+      const ofs = b.order === 2 ? [-off, off] : b.order === 3 ? [-off * 1.6, 0, off * 1.6] : [0];
+      for (const o of ofs) S.path([add(p0, mul(n, o)), add(p1, mul(n, o))], { w: S.lw * 0.8, dash: b.order === 1.5 && o > 0 });
+    }
+    atoms.forEach((a, i) => {
+      if (!shown[i]) return;
+      const col = ELEMENT_COLORS[a.el] ?? "#f2f2f2";
+      const ch = a.charge ? `^{${Math.abs(a.charge) === 1 ? "" : Math.abs(a.charge)}${a.charge > 0 ? "+" : "-"}}` : "";
+      S.label(`$\\mathrm{${a.el}}${ch}$`, P[i], [0, 0], { color: col, size: 24 });
+      // lone pairs: in the directions farthest from the bonds
+      const dirs = bonds.filter((b) => (b.i === i || b.j === i) && shown[b.i] && shown[b.j]).map((b) => unit(sub(P[b.i === i ? b.j : b.i], P[i])));
+      for (let n = 0; n < (a.lone ?? 0); n++) {
+        let best = null, bestScore = -2;
+        for (let d = 0; d < 360; d += 15) {
+          const v = dir(d);
+          const score = -Math.max(-1, ...dirs.map((w) => v[0] * w[0] + v[1] * w[1]));
+          if (score > bestScore) { bestScore = score; best = v; }
+        }
+        dirs.push(best);
+        const c = add(P[i], mul(best, R + 5 * s)), q = perp(best);
+        for (const o of [-1, 1]) S.circle(add(c, mul(q, o * 3.5 * s)), 1.8 * s, { fill: col, color: col, w: 0.5 });
+      }
+    });
+    return {};
+  }
+
+  // ---------------- particle physics ----------------
+  const FEYNMAN = {
+    ee_mumu: { v: { a: [0, 2], b: [0, 0], v1: [1.5, 1], v2: [3.5, 1], c: [5, 2], d: [5, 0] },
+      l: [["a", "v1", "fermion", "e^-"], ["v1", "b", "fermion", "e^+"], ["v1", "v2", "photon", "\\gamma"], ["v2", "c", "fermion", "\\mu^-"], ["d", "v2", "fermion", "\\mu^+"]] },
+    bhabha_t: { v: { a: [0, 2], v1: [2, 2], c: [4, 2], b: [0, 0], v2: [2, 0], d: [4, 0] },
+      l: [["a", "v1", "fermion", "e^-"], ["v1", "c", "fermion", "e^-"], ["v2", "b", "fermion", "e^+"], ["d", "v2", "fermion", "e^+"], ["v1", "v2", "photon", "\\gamma"]] },
+    compton: { v: { g1: [0, 2], a: [0, 0], v1: [1.5, 1], v2: [3, 1], g2: [4.5, 2], c: [4.5, 0] },
+      l: [["g1", "v1", "photon", "\\gamma"], ["a", "v1", "fermion", "e^-"], ["v1", "v2", "fermion", "e^-"], ["v2", "g2", "photon", "\\gamma"], ["v2", "c", "fermion", "e^-"]] },
+    moller: { v: { a: [0, 2], v1: [2, 2], c: [4, 2], b: [0, 0], v2: [2, 0], d: [4, 0] },
+      l: [["a", "v1", "fermion", "e^-"], ["v1", "c", "fermion", "e^-"], ["b", "v2", "fermion", "e^-"], ["v2", "d", "fermion", "e^-"], ["v1", "v2", "photon", "\\gamma"]] },
+    pair_annihilation: { v: { a: [0, 2], v1: [2, 2], c: [4, 2], b: [0, 0], v2: [2, 0], d: [4, 0] },
+      l: [["a", "v1", "fermion", "e^-"], ["v1", "v2", "fermion", ""], ["v2", "b", "fermion", "e^+"], ["v1", "c", "photon", "\\gamma"], ["v2", "d", "photon", "\\gamma"]] },
+    beta_decay: { v: { d: [0, 0], v1: [2, 0], u: [4.5, 0], v2: [3.2, 1.5], e: [4.5, 2.4], nu: [4.5, 0.9] },
+      l: [["d", "v1", "fermion", "d"], ["v1", "u", "fermion", "u"], ["v1", "v2", "boson", "W^-"], ["v2", "e", "fermion", "e^-"], ["v2", "nu", "antifermion", "\\bar\\nu_e"]] },
+    muon_decay: { v: { mu: [0, 0], v1: [2, 0], numu: [4.5, 0], v2: [3.2, 1.5], e: [4.5, 2.4], nu: [4.5, 0.9] },
+      l: [["mu", "v1", "fermion", "\\mu^-"], ["v1", "numu", "fermion", "\\nu_\\mu"], ["v1", "v2", "boson", "W^-"], ["v2", "e", "fermion", "e^-"], ["v2", "nu", "antifermion", "\\bar\\nu_e"]] },
+    qq_gluon: { v: { a: [0, 2], v1: [2, 2], c: [4, 2], b: [0, 0], v2: [2, 0], d: [4, 0] },
+      l: [["a", "v1", "fermion", "q"], ["v1", "c", "fermion", "q"], ["b", "v2", "fermion", "q'"], ["v2", "d", "fermion", "q'"], ["v1", "v2", "gluon", "g"]] },
+    gg_higgs: { v: { g1: [0, 2.2], g2: [0, -0.2], v1: [1.6, 1.7], v2: [1.6, 0.3], v3: [2.8, 1], h: [4.5, 1] },
+      l: [["g1", "v1", "gluon", "g"], ["g2", "v2", "gluon", "g"], ["v1", "v3", "fermion", "t"], ["v3", "v2", "fermion", "t"], ["v2", "v1", "fermion", "t"], ["v3", "h", "scalar", "H"]] },
+    higgs_gamma: { v: { h: [0, 1], v1: [1.5, 1], v2: [2.7, 1.7], v3: [2.7, 0.3], g1: [4.3, 2.3], g2: [4.3, -0.3] },
+      l: [["h", "v1", "scalar", "H"], ["v1", "v2", "fermion", "t"], ["v2", "v3", "fermion", "t"], ["v3", "v1", "fermion", "t"], ["v2", "g1", "photon", "\\gamma"], ["v3", "g2", "photon", "\\gamma"]] },
+  };
+  const LINE_COLORS = { fermion: "#f2f2f2", antifermion: "#f2f2f2", photon: "#f5d547", boson: "#f39c4a", gluon: "#6ccf7f", scalar: "#5ad6e0", ghost: "#b08cf0", plain: "#f2f2f2" };
+  function feynman(S, p) {
+    const s = S.s, k = 80 * s;
+    const preset = FEYNMAN[String(p.preset ?? "").toLowerCase()];
+    if (p.preset && !preset) return { warning: `unknown preset "${p.preset}" (${Object.keys(FEYNMAN).join(", ")})` };
+    const V = preset ? preset.v : p.vertices ?? {};
+    const lines = preset ? preset.l.map(([from, to, type, label]) => ({ from, to, type, label: label ? `$${label}$` : "" })) : p.lines ?? [];
+    // labels of a preset can be overridden by line index ("0": "$e^-$") via labels
+    if (preset && p.labels) lines.forEach((ln, i) => { if (p.labels[i] !== undefined) ln.label = p.labels[i]; });
+    const pos = (n) => { const v = V[n]; if (!v) throw new Error(`unknown vertex "${n}"`); const q = Array.isArray(v) ? v : [v.x, v.y]; return [q[0] * k, -q[1] * k]; };
+    const degree = {};
+    for (const ln of lines) for (const n of [ln.from, ln.to]) degree[n] = (degree[n] ?? 0) + 1;
+    const missing = [];
+    for (const ln of lines) {
+      if (!V[ln.from] || !V[ln.to]) { missing.push(!V[ln.from] ? ln.from : ln.to); continue; }
+      const a = pos(ln.from), b = pos(ln.to), type = ln.type ?? "fermion";
+      const col = S.color(ln.color, LINE_COLORS[type] ?? S.ink);
+      const d = sub(b, a), L0 = len(d), n = perp(unit(d));
+      const m = add(mul(add(a, b), 0.5), mul(n, (ln.bend ?? 0) * L0));
+      const base = (t) => add(add(mul(a, (1 - t) * (1 - t)), mul(m, 2 * t * (1 - t))), mul(b, t * t));
+      // arclength table of the base curve
+      const N = 80, pts = [], acc = [0];
+      for (let i = 0; i <= N; i++) pts.push(base(i / N));
+      for (let i = 1; i <= N; i++) acc.push(acc[i - 1] + len(sub(pts[i], pts[i - 1])));
+      const L = acc[N];
+      const at = (sl) => {
+        const x = Math.max(0, Math.min(L, sl));
+        let i = 1; while (i < N && acc[i] < x) i++;
+        const f = (x - acc[i - 1]) / (acc[i] - acc[i - 1] || 1);
+        const q = add(pts[i - 1], mul(sub(pts[i], pts[i - 1]), f));
+        const t = unit(sub(pts[i], pts[i - 1]));
+        return { q, t, n: perp(t) };
+      };
+      const draw = [];
+      if (type === "photon" || type === "boson") {
+        const halfWaves = Math.max(4, Math.round(L / (11 * s)) * 1), amp = 6 * s;
+        for (let i = 0; i <= halfWaves * 10; i++) {
+          const sl = (L * i) / (halfWaves * 10), { q, n: nn } = at(sl);
+          draw.push(add(q, mul(nn, amp * Math.sin((Math.PI * halfWaves * sl) / L))));
+        }
+        S.path(draw, { color: col, w: S.lw * 0.8 });
+      } else if (type === "gluon") {
+        const loops = Math.max(3, Math.round(L / (16 * s))), Phi = 2 * Math.PI * loops, c = L / Phi, r = 1.5 * c;
+        for (let i = 0; i <= loops * 24; i++) {
+          const phi = (Phi * i) / (loops * 24);
+          const { q, n: nn } = at(c * phi - r * Math.sin(phi) * 0.9);
+          draw.push(add(q, mul(nn, r * (1 - Math.cos(phi)))));
+        }
+        S.path(draw, { color: col, w: S.lw * 0.8 });
+      } else {
+        const ps = pts;
+        S.path(ps, { color: col, w: S.lw * 0.9, dash: type === "scalar" || type === "ghost" });
+        if (type === "ghost") S.g.lastChild.setAttribute("stroke-dasharray", `${S.lw} ${S.lw * 2}`);
+        if (type === "fermion" || type === "antifermion") {
+          const { q, t } = at(L / 2), u = type === "fermion" ? t : mul(t, -1), hl = 10 * s, hw = 5 * s;
+          const tip = add(q, mul(u, hl / 2)), back = sub(q, mul(u, hl / 2));
+          S.path([tip, add(back, mul(perp(u), hw)), add(back, mul(perp(u), -hw))], { color: col, w: 1, close: true, fill: col, opacity: 1 });
+        }
+      }
+      if (ln.label) {
+        const { q, n: nn } = at(L / 2);
+        const side = ln.label_side ?? (nn[1] <= 0 ? 1 : -1); // prefer above / outside
+        S.label(ln.label, add(q, mul(nn, side * (type === "fermion" || type === "antifermion" ? 8 : 12) * s)), mul(nn, side), { color: col, size: 20 });
+      }
+    }
+    for (const [name, v] of Object.entries(V)) {
+      if ((degree[name] ?? 0) >= 2) S.circle(pos(name), 3.5 * s, { fill: S.ink });
+      const lbl = Array.isArray(v) ? v[2] : v?.label;
+      if (lbl) S.label(lbl, pos(name), [0, -1], { size: 18 });
+    }
+    if (p.time) {
+      const xs = Object.keys(V).map((n) => pos(n)[0]), ys = Object.keys(V).map((n) => pos(n)[1]);
+      const y = Math.max(...ys) + 34 * s;
+      S.arrow([Math.min(...xs), y], [Math.min(...xs) + 90 * s, y], { color: "#8a9099", w: S.lw * 0.7, label: L(p.labels, "time", "$t$"), labelSide: -1 });
+    }
+    return missing.length ? { warning: `unknown vertices: ${[...new Set(missing)].join(", ")}` } : {};
+  }
+
   // Parameters given as text are expressions in the linked graph's variables.
-  const TEXT_PARAMS = new Set(["kind", "link", "orientation", "forces", "labels", "elements", "current", "events", "path_color", "object_color", "image_color", "ray_color"]);
+  const TEXT_PARAMS = new Set(["kind", "link", "orientation", "forces", "labels", "elements", "current", "events", "path_color", "object_color", "image_color", "ray_color",
+    "preset", "sets", "shade", "shade_color", "universe", "from", "to", "show", "points", "intervals", "atoms", "bonds", "vertices", "lines"]);
   function resolveParams(params, vars) {
     const out = {};
     for (const [k, val] of Object.entries(params ?? {})) {
@@ -601,7 +1002,7 @@
     return out;
   }
 
-  const KINDS = { incline, block, pendulum, spring, pulley, projectile, circular, circuit, lens, minkowski };
+  const KINDS = { incline, block, pendulum, spring, pulley, projectile, circular, circuit, lens, minkowski, triangle, numberline, venn, molecule, feynman };
   const info = new WeakMap();
 
   function render(it, { text, measure, color, vars }) {

@@ -9,11 +9,14 @@ Use it to **study** (Claude explains) or to **teach** (you tutor someone, and Cl
 - 🧊 **3D coordinate systems:** surfaces, planes and lines (analytic geometry), points and vectors, spheres and solids of revolution with their volumes; drag to rotate.
 - 📊 **Measured data:** data series with regression (linear, proportional, polynomial, exponential, power, logarithmic) and R².
 - 🧲 **Fields and modern physics:** electric field lines and equipotentials, magnetic fields of wires, potential well and harmonic oscillator, Minkowski diagrams.
+- ⚛️ **Feynman diagrams and more sketches:** Feynman diagrams (ready-made processes such as e⁺e⁻ → μ⁺μ⁻, Compton scattering, β decay, Higgs production, or your own vertices and lines), triangles from any three values (heights, in- and circumcircle), number lines with intervals, Venn diagrams shaded by a set expression, and structural formulas of molecules.
+- ➡️ **Arrows and marks from the answer itself:** Claude connects lines of a derivation with arrows ("−3"), frames results, ticks or crosses out steps, and can reveal a solution step by step (Next button or N).
+- 📝 **Your handwriting, checked:** Claude reads your handwriting from a small picture of just the ink, remembers what it read, and checks your calculation line by line to find the first wrong step.
 - 🎚️ **Diagrams with sliders:** link a pendulum, throw, spring or lens to a formula; moving its sliders (time, length, angle, …) moves the sketch.
 - 〰️ **Differential equations:** `ode("x'' = -w^2 x - 2 d x'", 1, 0)` plots the solution, phase portraits and two-equation systems, with sliders for the parameters.
 - ✏️ **Whiteboard tools:** pen, highlighter, eraser, text with live LaTeX preview, shapes and arrows, tables, numbered pins, and select/move/resize.
 - 🧮 **Accurate numbers:** Claude checks results with a built-in calculator (derivatives, integrals, roots, extrema, limits, Taylor series, units, physical constants, matrices) before it writes them down.
-- 🗂️ **Several boards:** every board saves automatically, and you can reopen old ones from a list with previews.
+- 🗂️ **Several boards:** every board saves automatically, and you can reopen old ones from a list with previews. Claude can copy an answer from another board, redraw an answer in place, and tidy up overlapping answers.
 - 🔒 **Local:** the app makes no network calls and has no API key. Claude Code drives it through a local interface on `127.0.0.1` that is protected by a token.
 
 ## How it works

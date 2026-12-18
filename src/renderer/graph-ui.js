@@ -426,6 +426,7 @@
       bar.el.style.width = `${it.type === "graph" ? Math.max(220, Math.min(it.width * z, 520)) : 260}px`;
     }
     hasBar(it) {
+      if (it.pending) return false; // a step not revealed yet: its sliders appear with it
       return (it.type === "graph" && it.sliders_below) || (it.type === "diagram" && !it.link && it.exprs?.length > 0);
     }
     rowsOf(it) {

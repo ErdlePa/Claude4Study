@@ -20,6 +20,11 @@
 //                                  link: driven by the sliders of the nearest graph in the answer
 //   graph: z = x^2 - y^2 | 3d | z -5..5 | az 40 | el 25        3D coordinate system
 //   ---                            start a new column to the right
+//   ... {#name}                    a name for the block on that line (any line type), for @ lines
+//   @-> a b label                  arrow from block a to block b (or item ids like c12, u3, g4), label at its middle
+//   @~> a b label                  the same, curved;  @<-> double arrow;  @-- plain line
+//   @box a | @circle a | @underline a | @strike a | @check a | @cross a   (optional label after the target)
+//   ...                            (alone on a line) the rest appears step by step: Next button / N key
 import { evaluate } from "mathjs";
 
 const STYLE = {
@@ -95,7 +100,7 @@ function diagramInput(spec) {
     const [k, ...vs] = o.split(/\s+/);
     const v = vs.join(" ");
     if (k.startsWith("label.")) (input.labels ??= {})[k.slice(6)] = v;
-    else if (k === "forces") input.forces = vs.flatMap((x) => x.split(",")).filter(Boolean);
+    else if (k === "forces" || k === "show" || k === "sets") input[k] = vs.flatMap((x) => x.split(",")).filter(Boolean);
     else if (k === "elements") input.elements = elementsOf(v);
     else if (k === "sliders") input.sliders = v.split(";").map((x) => x.trim()).filter(Boolean);
     else if (/^[[{]/.test(v)) input[k] = JSON.parse(v);
@@ -124,20 +129,43 @@ function estimate(b, input) {
   return { w: Math.min(900, longest * size * 0.55), h: lines.length * size * tall };
 }
 
-// Returns { actions, warnings }.
-export function mdToActions(md) {
+const MARKS = { "->": "arrow", "~>": "arrow", "<->": "double_arrow", "--": "line", box: "box", circle: "circle", underline: "underline", strike: "strike", check: "check", cross: "cross" };
+
+// Returns { actions, warnings }. opts.replace = "g4": draw the answer in place of answer g4
+// (which is erased); opts.append = "g4": continue below answer g4.
+export function mdToActions(md, opts = {}) {
+  const warningsEarly = [];
   const lines = md.replace(/\r/g, "").split("\n");
-  const blocks = []; // { kind, text|rows|graph, color, column }
-  let column = 0;
+  // "{#name}" at the end of a line names the block it belongs to
+  const tags = lines.map((l, i) => {
+    const m = /\s*\{#([\w-]+)\}\s*$/.exec(l);
+    if (m) lines[i] = l.slice(0, m.index);
+    return m?.[1];
+  });
+  const blocks = []; // { kind, text|rows|graph, color, column, step, tag }
+  const marks = []; // { kind, from, to, label, color, step, bend }
+  let column = 0, step = 0;
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i];
+    const i0 = i, before = blocks.length;
     if (!line.trim()) continue;
     if (/^\s*-{3,}\s*$/.test(line)) { column++; continue; }
+    if (/^\s*(\.{3}|…)\s*$/.test(line)) { step++; continue; }
     let color;
     const c = /^\s*\[([#\w]+)\]\s*/.exec(line);
     if (c) { color = c[1]; line = line.slice(c[0].length); }
     const t = line.trim();
-    const push = (b) => blocks.push({ ...b, color: color ?? b.color, column });
+    const m = /^@(->|~>|<->|--|box|circle|underline|strike|check|cross)\s+(\S+)(.*)$/.exec(t);
+    if (m) {
+      const kind = MARKS[m[1]];
+      const two = ["arrow", "double_arrow", "line"].includes(kind);
+      let rest = m[3].trim(), to;
+      if (two) { [to, ...rest] = rest.split(/\s+/); rest = rest.join(" "); }
+      if (two && !to) warningsEarly.push(`${t}: an arrow needs two targets`);
+      else marks.push({ kind, from: m[2], to, label: rest || undefined, color, step, bend: m[1] === "~>" ? 0.3 : undefined });
+      continue;
+    }
+    const push = (b) => blocks.push({ ...b, color: color ?? b.color, column, step });
     if (t.startsWith("## ")) push({ kind: "h2", text: t.slice(3) });
     else if (t.startsWith("# ")) push({ kind: "h1", text: t.slice(2) });
     else if (t.startsWith("! ")) push({ kind: "result", text: t.slice(2) });
@@ -159,13 +187,15 @@ export function mdToActions(md) {
     } else {
       // plain text: join with the following plain lines
       let text = t;
-      while (i + 1 < lines.length && lines[i + 1].trim() && !/^\s*(#|!|>|\||\$\$|-{3,}|\[[#\w]+\]|graph\s*:|diagram\s*:)/i.test(lines[i + 1])) text += "\n" + lines[++i].trim();
+      while (i + 1 < lines.length && lines[i + 1].trim() && !tags[i] && !/^\s*(#|!|>|@|\||\$\$|-{3,}|\.{3}\s*$|…\s*$|\[[#\w]+\]|graph\s*:|diagram\s*:)/i.test(lines[i + 1])) text += "\n" + lines[++i].trim();
       push({ kind: "text", text });
     }
+    if (blocks.length > before) blocks.at(-1).tag = tags.slice(i0, i + 1).find(Boolean);
   }
 
   const actions = [];
-  const warnings = [];
+  const warnings = [...warningsEarly];
+  const tagged = {}; // {#tag} -> action name
   const columns = []; // names per column
   const sizes = []; // estimated size per column
   let prev = null;
@@ -201,6 +231,8 @@ export function mdToActions(md) {
       input.size = style.size;
     }
     if (b.color ?? style.color) input.color = b.color ?? style.color;
+    if (b.step) input.step = b.step;
+    if (b.tag) tagged[b.tag] = name;
     // Layout: below the previous item of the same column; a new column goes to the
     // right of the whole previous column, level with its top.
     const col = (columns[b.column] ??= []);
@@ -233,9 +265,27 @@ export function mdToActions(md) {
     for (const [k, val] of Object.entries(a.input)) if (typeof val === "string" && !KEEP.includes(k)) { params[k] = val; delete a.input[k]; }
     actions.push({ tool: "edit_item", input: { id: `@${a.name}`, link: `@${target}`, params } });
   }
-  // The first item looks for free space big enough for the whole answer.
+  // Arrows and marks, once everything they point at exists.
+  const ref = (x) => (x in tagged ? `@${tagged[x]}` : /^md\d+$/.test(x) ? `@${x}` : x.replace(/^@/, ""));
+  for (const mk of marks) {
+    const input = { kind: mk.kind, from: ref(mk.from) };
+    if (mk.to) input.to = ref(mk.to);
+    if (mk.label) input.label = mk.label;
+    if (mk.color) input.color = mk.color;
+    if (mk.bend) input.bend = mk.bend;
+    if (mk.step) input.step = mk.step;
+    actions.push({ tool: "annotate", input });
+  }
+  // The first item looks for free space big enough for the whole answer,
+  // or takes the place of an earlier answer, or goes below one.
   const filled = sizes.filter(Boolean);
-  if (actions.length > 1 && filled.length) {
+  const first = actions.find((a) => a.name);
+  if (first && opts.replace) {
+    first.input.at_group = opts.replace;
+    actions.unshift({ tool: "erase", input: { groups: [opts.replace] } });
+  } else if (first && opts.append) {
+    Object.assign(first.input, { below: opts.append, gap: 50 });
+  } else if (actions.length > 1 && filled.length) {
     actions[0].input.reserve = { w: Math.round(filled.reduce((s, c) => s + c.w, 0) + 60 * (filled.length - 1)), h: Math.round(Math.max(...filled.map((c) => c.h))) };
   }
   // Finally make sure the whole answer is in view (only moves if it isn't).

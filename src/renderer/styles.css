@@ -210,3 +210,13 @@ body.teach #board-wrap { box-shadow: inset 0 0 0 2px rgba(201,100,66,.45); }
 .sbar .sedit { width: 100%; box-sizing: border-box; background: #1d1f23; color: inherit; border: 1px solid #4aa3ff; border-radius: 4px; padding: 0 3px; font: inherit; text-align: right; }
 .sbar .splay { background: none; border: 0; color: #c3c8cf; cursor: pointer; font-size: 12px; padding: 0 2px; width: 18px; }
 .sbar .splay:hover { color: #fff; }
+
+/* step-by-step answers: hidden until "Next" (N) */
+#world .pending, svg .pending { visibility: hidden; }
+#reveal-next {
+  position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 30;
+  padding: 8px 18px; border-radius: 18px; border: 1px solid #5aa9f5; background: #1f2a38; color: #dbe9fb;
+  font-size: 15px; cursor: pointer; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+#reveal-next:hover { background: #26364a; }
+body.capturing #reveal-next { visibility: hidden; }

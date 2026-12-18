@@ -71,6 +71,7 @@ const boards = {
   list: () => store.list(),
   current: () => store.load(store.currentId),
   find: (key) => store.find(key),
+  load: (id) => store.load(id),
   open(id) {
     flushSave();
     const data = store.load(id);

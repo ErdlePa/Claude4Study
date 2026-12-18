@@ -12,7 +12,7 @@ const DEFAULT_PORT = 47815;
 
 // Inside one batch of actions, an action can be given a "name" and later ones can
 // use "@name" (or "@prev" for the previous item) wherever an item id goes.
-const REF_KEYS = ["below", "right_of", "above", "left_of", "id", "ids", "link"];
+const REF_KEYS = ["below", "right_of", "above", "left_of", "id", "ids", "link", "from", "to"];
 function resolveRefs(input, names, prev) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return input;
   const one = (v) => {
@@ -128,6 +128,15 @@ function startControlServer({ userDataDir, getWin, runAction, boards }) {
         if (err) {
           results.push({ ...head, error: err });
           continue;
+        }
+        // Copies from another saved board: hand the window that board's items.
+        if (a.tool === "copy_items" && input.from_board) {
+          const src = boards.find(input.from_board);
+          if (!src) {
+            results.push({ ...head, error: `No whiteboard matches "${input.from_board}"` });
+            continue;
+          }
+          if (src.id !== boards.current().meta.id) input = { ...input, from_items: boards.load(src.id).board?.items ?? [] };
         }
         const res = await runAction({ tool: a.tool, input, fast: !!(body.fast || a.fast) });
         if (res?.id) {
