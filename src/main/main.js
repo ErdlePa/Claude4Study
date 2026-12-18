@@ -15,11 +15,13 @@ const fs = require("fs");
 const { startControlServer } = require("./control");
 const { BoardStore } = require("./boards");
 const { startClaude } = require("./claude");
+const { startRemote } = require("./remote");
 
 let win = null;
 let store = null;
 let stopControl = null;
 let claude = null;
+let remote = null;
 
 function createWindow() {
   win = new BrowserWindow({
@@ -143,9 +145,11 @@ ipcMain.on("board-interrupt", () => {
 // Chat with the embedded Claude Code (see claude.js).
 ipcMain.on("chat-ask", (_e, text) => claude?.ask(String(text)));
 ipcMain.on("chat-stop", () => claude?.stop());
+ipcMain.on("remote-toggle", () => remote?.toggle());
 ipcMain.on("chat-new", () => claude?.newSession());
 
 app.whenReady().then(() => {
+  remote = startRemote({ send: (m) => win?.webContents.send("remote-event", m) });
   claude = startClaude({ send: (m) => win?.webContents.send("chat-event", m) });
   store = new BoardStore(path.join(app.getPath("userData"), "boards"), { trash: (f) => shell.trashItem(f) });
   createWindow();
@@ -160,6 +164,7 @@ app.whenReady().then(() => {
 app.on("before-quit", () => {
   stopControl?.();
   claude?.dispose();
+  remote?.dispose();
   flushSave();
 });
 app.on("window-all-closed", () => app.quit());

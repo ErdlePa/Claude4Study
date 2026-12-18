@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld("api", {
 
   chatAsk: (text) => ipcRenderer.send("chat-ask", text),
   chatStop: () => ipcRenderer.send("chat-stop"),
+  remoteToggle: () => ipcRenderer.send("remote-toggle"),
+  onRemoteEvent: (cb) => ipcRenderer.on("remote-event", (_e, m) => cb(m)),
   chatNew: () => ipcRenderer.send("chat-new"),
   onChatEvent: (cb) => ipcRenderer.on("chat-event", (_e, m) => cb(m)),
 

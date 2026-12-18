@@ -34,6 +34,12 @@
   $("chat-new").onclick = () => { window.api.chatNew(); log.textContent = ""; current = null; setBusy(false); };
   for (const ev of ["wheel", "pointerdown", "keydown"]) $("chat").addEventListener(ev, (e) => e.stopPropagation());
 
+  $("chat-remote").onclick = () => window.api.remoteToggle();
+  window.api.onRemoteEvent((m) => {
+    $("chat-remote").classList.toggle("on", m.state !== "off");
+    if (m.text) add("tool", "📡 " + m.text);
+  });
+
   window.api.onChatEvent((m) => {
     if (m.type === "turn") current = null;
     else if (m.type === "text") {
