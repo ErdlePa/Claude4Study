@@ -10,7 +10,7 @@
 //   > note                         small grey note
 //   [red] ...                      colour for that block (before any of the above)
 //   | a | b |                      table (consecutive lines; a |---| line is skipped)
-//   graph: y = x^2; a = 1 | x 0..3 | y -1..9 | xl t in s | yl x in m | eq | pi | panel | title T | w 500 | h 350
+//   graph: y = x^2; a = 1 | x 0..3 | y -1..9 | xl t in s | yl x in m | eq | pi | panel | title T | w 500 | h 350 | nogrid | noaxes
 //   diagram: incline | angle 30 | forces gravity normal friction | label.gravity $m\vec g$ | scale 0.8
 //   diagram: circuit | elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch | current I
 //   diagram: lens | f 3 | g 5 | G 1.5        (or diagram: KIND {json parameters})
@@ -68,9 +68,10 @@ function graphInput(spec) {
     else if (k === "eq") input.equal_axes = true;
     else if (k === "pi") input.x_pi = true;
     else if (k === "nogrid") input.grid = false;
+    else if (k === "noaxes") input.axes = false;
     else if (k === "panel") panel = true;
     else if (k === "below") input.sliders_below = true;
-    else throw new Error(`Unknown graph option "${k}" (x, y, z, xl, yl, zl, 3d, az, el, title, w, h, eq, pi, nogrid, panel, below)`);
+    else throw new Error(`Unknown graph option "${k}" (x, y, z, xl, yl, zl, 3d, az, el, title, w, h, eq, pi, nogrid, noaxes, panel, below)`);
   }
   return { input, panel };
 }

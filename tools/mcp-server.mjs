@@ -31,7 +31,7 @@ const EXTRA_TOOLS = [
       "FASTEST way to answer: write a whole answer as a few lines of compact markup; it is laid out top to bottom in the user's view. " +
       "Lines: '# Heading' (yellow), '## Sub' (orange), plain text with $inline$ LaTeX (consecutive lines = one block), '$$ display $$', " +
       "'! result' (green, larger), '> note' (small grey), '[red] ...' (colour for that line), '| a | b |' table rows, " +
-      "'graph: y = x^2; a = 1 | x 0..3 | y -1..9 | xl t in s | yl x in m | eq | pi | panel | title T | w 500 | h 350' " +
+      "'graph: y = x^2; a = 1 | x 0..3 | y -1..9 | xl t in s | yl x in m | eq | pi | panel | title T | w 500 | h 350 | nogrid | noaxes' (noaxes: no axes, a pure sketch) " +
       "(rows separated by ';', graph syntax as in the graph tool, incl. ode(\"x'' = …\", x0, v0); panel opens the sliders for the user), " +
       "'graph: z = x^2 - y^2 | 3d | z -5..5' (3D), " +
       "'diagram: incline | angle 30 | forces gravity normal friction | label.gravity $m\\vec g$' (physics sketches, see the diagram tool; " +

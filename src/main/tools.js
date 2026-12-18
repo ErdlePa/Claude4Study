@@ -128,7 +128,7 @@ const TOOLS = [
         legend: { type: "boolean", description: "Show the formulas as a legend inside the graph. Default false (the formulas are in the panel); only turn it on when the student should see them in the graph, with at most ~5 rows" },
         sliders_below: { type: "boolean", description: "Show the sliders as a bar below the graph, usable without opening the panel. Use it for graphs the student should play with" },
         grid: { type: "boolean", description: "Default true" },
-        axes: { type: "boolean", description: "false hides axes and tick labels (pure sketch). Default true" },
+        axes: { type: "boolean", description: "false hides the axes, their names and tick labels (pure sketch; with grid: false nothing but the curves; 3D: the box stays unless box: false). Default true" },
         ...placement,
       },
       required: ["expressions"],

@@ -101,7 +101,8 @@
     const labels = el("g", { fill: "#c3c8cf", "font-size": fs, "font-family": "Segoe UI, sans-serif", stroke: "#202329", "stroke-width": 3, "paint-order": "stroke" });
     const names = [it.x_label ?? "x", it.y_label ?? "y", it.z_label ?? "z"];
     const mins = [v.x_min, v.y_min, v.z_min], maxs = [v.x_max, v.y_max, v.z_max];
-    for (let a = 0; a < 3; a++) {
+    // axes: false hides the axes, their names and ticks (the box stays, see box)
+    for (let a = 0; a < (it.axes === false ? 0 : 3); a++) {
       const p0 = o.slice(), p1 = o.slice();
       p0[a] = mins[a]; p1[a] = maxs[a];
       // split the axis so depth sorting works along it

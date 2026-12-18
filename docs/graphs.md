@@ -147,6 +147,7 @@ In the ⚙ section of the panel, or as fields of the `graph` / `graph_update` to
 | `title` | a heading inside the coordinate system (`$math$` allowed) |
 | `legend` | show the formulas inside the coordinate system (default off; they are in the panel) |
 | `sliders_below` | show the sliders as a bar below the graph, usable without the panel |
-| `grid` | show the grid |
+| `grid` | show the grid (markup: `nogrid`) |
+| `axes` | show the axes with their names and tick labels; `false` (markup: `noaxes`) for a pure sketch, also in 3D (the box stays: `box: false`) |
 
 Each row can also have a `color`, be `hidden`, carry a `label` (shown in the legend and next to points) and a `slider` range `{min, max, step}`.

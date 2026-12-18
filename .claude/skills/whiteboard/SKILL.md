@@ -22,7 +22,7 @@ The whiteboard tools come from the `whiteboard` MCP server (`mcp__whiteboard__*`
    ---
    graph: x(t) = x_0 + v_0 t - g t^2/2; x_0 = 10; v_0 = 5; g = 9.81 | x 0..2.5 | xl t in s | yl x in m | panel
    ```
-   `#`/`##` headings, plain lines (consecutive lines = one block), `$$…$$`, `!` result, `>` note, `[red]` colour prefix, `|` tables, `graph:` rows separated by `;` with options `x a..b`, `y a..b`, `xl`, `yl`, `title`, `w`, `h`, `eq`, `pi`, `nogrid`, `panel`; `diagram:`; `---` starts a column to the right.
+   `#`/`##` headings, plain lines (consecutive lines = one block), `$$…$$`, `!` result, `>` note, `[red]` colour prefix, `|` tables, `graph:` rows separated by `;` with options `x a..b`, `y a..b`, `xl`, `yl`, `title`, `w`, `h`, `eq`, `pi`, `nogrid`, `noaxes` (sketch without axes), `panel`; `diagram:`; `---` starts a column to the right.
    **Arrows and marks in the same call:** end a line with `{#name}`, then `@-> a b label` (arrow; between lines right above each other it becomes an arc on the right, the classic "−3" note), `@~> a b`, `@<-> a b`, `@box r`, `@circle r`, `@underline r`, `@strike r`, `@check r`, `@cross r` (targets may also be ids on the board: `u3`, `c12`, `g4`).
    **Step by step:** a line `...` hides everything after it until the user clicks Weiter ▶ (or presses N; ◀ / Shift+N goes back a step, the camera follows if 🎥 is on); several `...` make several steps. Good for exercises: the question first, the solution after `...`.
    **Corrections:** `board_md` with `replace: "g4"` redraws answer g4 in place (the old one is erased, `undo_answer` restores it); `append: "g4"` continues below it. Use `board_do` only for what markup can't do (sketches with paths, `graph_update`, `edit_item`).

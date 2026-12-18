@@ -202,7 +202,7 @@
         h("div", { class: "grange" }, numIn("y_min"), h("span", {}, "≤ y ≤"), numIn("y_max")),
         h("div", { class: "grange" }, txtIn("x_label", "x axis, e.g. t in s"), txtIn("y_label", "y axis, e.g. v in m/s")),
         h("div", { class: "grange" }, txtIn("title", "Title (optional, $…$ allowed)")),
-        h("div", { class: "gchecks" }, check("equal_axes", "Axes 1:1"), check("grid", "Grid", true), check("legend", "Show formulas in the graph"), check("sliders_below", "Sliders below the graph"), check("x_pi", "x in steps of π")),
+        h("div", { class: "gchecks" }, check("equal_axes", "Axes 1:1"), check("axes", "Axes", true), check("grid", "Grid", true), check("legend", "Show formulas in the graph"), check("sliders_below", "Sliders below the graph"), check("x_pi", "x in steps of π")),
       );
     }
     buildRow(e, i) {
