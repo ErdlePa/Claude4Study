@@ -1,4 +1,4 @@
-// The expression panel ("Unterleiste") of a selected coordinate system, like
+// The expression panel of a selected coordinate system, like
 // Desmos' expression list: rows of expressions with colour, visibility,
 // sliders, errors and values, plus templates, view settings and a symbol pad.
 (function () {
@@ -457,7 +457,7 @@
           bar = { el: h("div", { class: "floating sbar" }), sig };
           bar.el.addEventListener("pointerdown", (e) => e.stopPropagation());
           bar.el.addEventListener("wheel", (e) => e.stopPropagation());
-          bar.el.title = "Ziehen zum Verschieben";
+          bar.el.title = "Drag to move";
           this.makeDraggable(it.id, bar);
           for (const r of rows) bar.el.append(this.buildRow(it.id, r));
           this.container.appendChild(bar.el);
@@ -500,13 +500,13 @@
         if (raf) return;
         raf = requestAnimationFrame(() => { raf = 0; this.setValue(id, r, range.value); });
       });
-      const val = h("span", { class: "sval", "data-i": r.index, title: "Klicken, um einen Wert einzugeben" }, fmt(r.value, 3));
+      const val = h("span", { class: "sval", "data-i": r.index, title: "Click to enter a value" }, fmt(r.value, 3));
       val.addEventListener("click", () => this.editValue(id, r, val));
       const playing = this.playing?.id === id && this.playing.index === r.index;
       const play = h("button", { class: "splay", title: "Abspielen" }, playing ? "⏸" : "▶");
       play.addEventListener("click", () => this.toggle(id, r, play));
       if (playing) this.playing.btn = play;
-      return h("div", { class: "srow" }, h("span", { class: "sgrip", title: "Ziehen zum Verschieben" }, "⠿"), h("span", { class: "sname" }, r.name), range, val, play);
+      return h("div", { class: "srow" }, h("span", { class: "sgrip", title: "Drag to move" }, "⠿"), h("span", { class: "sname" }, r.name), range, val, play);
     }
     // A click on the number turns it into an input: Enter or leaving it sets the value
     // (any expression, e.g. pi/4), Esc cancels.

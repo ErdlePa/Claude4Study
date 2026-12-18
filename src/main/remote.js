@@ -19,7 +19,7 @@ function startRemote({ send }) {
     proc = spawn(cmd, ["remote-control", "--name", "Claude4Study"], { cwd: PROJECT_DIR, shell, windowsHide: true });
     const mine = proc;
     mine.stdin.on("error", () => {});
-    emit("starting", "Remote Control startet …");
+    emit("starting", "Remote Control is starting …");
     let last = "", confirmed = false;
     const onData = (d) => {
       const lines = strip(String(d)).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -30,13 +30,13 @@ function startRemote({ send }) {
       if (/\(y\/n\)/i.test(last)) { try { mine.stdin.write("y\n"); } catch {} }
       if (!confirmed && /\(y\/n\)|Remote Control (is )?(active|enabled|connected)|keeps running on this machine/i.test(last)) {
         confirmed = true;
-        emit("on", "✅ Remote Control ist aktiv. Öffne den Code-Tab in der Claude-App oder claude.ai/code und wähle diesen PC.");
+        emit("on", "✅ Remote Control is active. Open the Code tab in the Claude app or claude.ai/code and choose this PC.");
       }
     };
     mine.stdout.on("data", onData);
     mine.stderr.on("data", onData);
-    mine.on("error", (e) => { if (proc === mine) proc = null; emit("off", e.code === "ENOENT" ? "`claude` nicht gefunden." : String(e.message)); });
-    mine.on("close", (code) => { if (proc === mine) { proc = null; if (!/must be logged in|not logged in|auth login/i.test(last)) emit("off", code ? `Remote Control beendet (Code ${code}).\n${last}` : ""); } });
+    mine.on("error", (e) => { if (proc === mine) proc = null; emit("off", e.code === "ENOENT" ? "`claude` not found." : String(e.message)); });
+    mine.on("close", (code) => { if (proc === mine) { proc = null; if (!/must be logged in|not logged in|auth login/i.test(last)) emit("off", code ? `Remote Control stopped (code ${code}).\n${last}` : ""); } });
   }
   function stop() {
     if (!proc) return;

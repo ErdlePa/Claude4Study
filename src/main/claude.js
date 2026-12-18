@@ -51,7 +51,7 @@ function startClaude({ send, sessionsFile }) {
   let sessionId = null;
   let streamed = false;
   let disposed = false, procFast = false;
-  let fast = false; // "schnell": faster model and less thinking
+  let fast = false; // fast mode: faster model and less thinking
 
   const emit = (msg) => send(msg);
 
@@ -93,7 +93,7 @@ function startClaude({ send, sessionsFile }) {
     mine.stderr.on("data", (d) => (err = (err + d).slice(-2000)));
     mine.on("error", (e) => {
       if (proc !== mine) return;
-      emit({ type: "error", text: e.code === "ENOENT" ? "`claude` wurde nicht gefunden. Claude Code installieren und `claude login` ausführen." : String(e.message) });
+      emit({ type: "error", text: e.code === "ENOENT" ? "`claude` was not found. Install Claude Code and run `claude login`." : String(e.message) });
       proc = null;
       if (busy) { busy = false; emit({ type: "done" }); }
     });
@@ -102,7 +102,7 @@ function startClaude({ send, sessionsFile }) {
       proc = null;
       if (busy) {
         busy = false;
-        emit(needsLoginText(err) ? { type: "login", text: err.trim() } : { type: "error", text: err.trim() || `Claude wurde beendet (Code ${code}).` });
+        emit(needsLoginText(err) ? { type: "login", text: err.trim() } : { type: "error", text: err.trim() || `Claude exited (code ${code}).` });
         emit({ type: "done" });
       }
     });
@@ -129,7 +129,7 @@ function startClaude({ send, sessionsFile }) {
       busy = false;
       if (!streamed && !m.is_error && m.result) emit({ type: "text", text: m.result });
       streamed = false;
-      if (m.is_error) emit(needsLoginText(m.result) ? { type: "login", text: m.result } : { type: "error", text: m.result || "Fehler" });
+      if (m.is_error) emit(needsLoginText(m.result) ? { type: "login", text: m.result } : { type: "error", text: m.result || "Error" });
       emit({ type: "done" });
       if (procFast !== fast) api.stop(); // model switched during the answer
     }

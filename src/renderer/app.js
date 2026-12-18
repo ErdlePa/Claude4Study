@@ -635,16 +635,16 @@
 
   // ---------------- step-by-step reveal ----------------
   // A bar at the bottom while an answer has steps (items drawn with step):
-  // ◀ hides the last shown step again, Weiter ▶ shows the next one, 🎥 lets the camera
+  // ◀ hides the last shown step again, Next ▶ shows the next one, 🎥 lets the camera
   // follow the step, and once all are shown ✓ ends it (the steps become plain items).
   const revealBar = document.createElement("div");
   revealBar.id = "reveal-bar";
   revealBar.className = "hidden";
   const rbtn = (cls, title, onclick) => { const b = document.createElement("button"); b.className = cls; b.title = title; b.onclick = onclick; revealBar.appendChild(b); return b; };
-  const backBtn = rbtn("rv-back", "Einen Schritt zurück (Shift+N)", () => reveal("back"));
-  const nextBtn = rbtn("rv-next", "Nächster Schritt (N)", () => reveal("next"));
-  const doneBtn = rbtn("rv-done", "Fertig: Weiter/Zurück ausblenden", () => reveal("done"));
-  const camBtn = rbtn("rv-cam", "Kamera fährt mit", () => {
+  const backBtn = rbtn("rv-back", "One step back (Shift+N)", () => reveal("back"));
+  const nextBtn = rbtn("rv-next", "Next step (N)", () => reveal("next"));
+  const doneBtn = rbtn("rv-done", "Done: hide Next/Back", () => reveal("done"));
+  const camBtn = rbtn("rv-cam", "Camera follows", () => {
     follow = !follow;
     try { localStorage.setItem("reveal-follow", follow ? "1" : "0"); } catch {}
     syncReveal();
@@ -663,15 +663,15 @@
     const shown = all.filter((it) => !it.pending);
     revealBar.classList.toggle("hidden", !all.length);
     const left = new Set(hidden.map((it) => stepKey(it).join(":"))).size;
-    nextBtn.textContent = `Weiter ▶ (${left})`;
+    nextBtn.textContent = `Next ▶ (${left})`;
     nextBtn.classList.toggle("hidden", !left);
-    doneBtn.textContent = "✓ Fertig";
+    doneBtn.textContent = "✓ Done";
     doneBtn.classList.toggle("hidden", !!left);
     backBtn.textContent = "◀";
     backBtn.disabled = !shown.length;
     camBtn.textContent = "🎥";
     camBtn.classList.toggle("on", follow);
-    camBtn.title = follow ? "Kamera fährt mit (an)" : "Kamera fährt mit (aus)";
+    camBtn.title = follow ? "Camera follows (on)" : "Camera follows (off)";
   }
   // The camera goes to a step: centred at the current zoom, zoomed out only if it doesn't fit.
   function showStep(ids) {

@@ -9,11 +9,11 @@
 
   // Readable names for the board tools in the chat log.
   const TOOL_LABELS = {
-    board_md: "schreibt Antwort", board_do: "zeichnet", write: "schreibt", table: "Tabelle", graph: "Graph",
-    graph_update: "ändert Graph", diagram: "Skizze", draw_shape: "Form", draw_path: "zeichnet", edit_item: "bearbeitet",
-    show: "zeigt", point: "zeigt", look: "schaut auf die Tafel", erase: "löscht", move_items: "verschiebt",
-    undo_answer: "nimmt zurück", board_state: "liest Tafel", board_screenshot: "schaut auf die Tafel",
-    board_calc: "rechnet", boards: "Boards", Read: "liest Datei", Skill: "lädt Anleitung", ToolSearch: "lädt Werkzeuge",
+    board_md: "writing answer", board_do: "drawing", write: "writing", table: "table", graph: "graph",
+    graph_update: "updating graph", diagram: "sketch", draw_shape: "shape", draw_path: "drawing", edit_item: "editing",
+    show: "showing", point: "pointing", look: "looking at the board", erase: "erasing", move_items: "moving",
+    undo_answer: "undoing", board_state: "reading board", board_screenshot: "looking at the board",
+    board_calc: "calculating", boards: "boards", Read: "reading file", Skill: "loading guide", ToolSearch: "loading tools",
   };
   const toolLabel = (n) => TOOL_LABELS[n.replace(/^mcp__whiteboard__/, "")] ?? n.replace(/^mcp__\w+__/, "");
 
@@ -34,7 +34,7 @@
     $("chat-send").classList.toggle("hidden", b);
     $("chat-stop").classList.toggle("hidden", !b);
     $("chat").classList.toggle("busy", b);
-    setStatus(b ? "denkt …" : "");
+    setStatus(b ? "thinking …" : "");
   };
   const setStatus = (t) => { $("chat-status").textContent = t; };
 
@@ -65,7 +65,7 @@
     const groups = turnGroups.slice();
     for (const m of turnMsgs) {
       m.classList.add("linked");
-      m.title = "Auf der Tafel zeigen";
+      m.title = "Show on the board";
       m.onclick = () => { if (!window.getSelection().toString()) window.__showGroups?.(groups); };
     }
   }
@@ -86,7 +86,7 @@
     input.value = ""; fitInput();
     history.push(text); histPos = history.length;
     const m = add("me", text);
-    if (busy) { m.classList.add("queued"); m.title = "Wird nach der laufenden Antwort gesendet"; queue.push({ text, m }); return; }
+    if (busy) { m.classList.add("queued"); m.title = "Will be sent after the current answer"; queue.push({ text, m }); return; }
     send(text, m);
   };
   // Board state for Claude, attached by the app itself (the prompt hook skips the in-app chat):
@@ -124,7 +124,7 @@
   // The board state may not have reached the session either: send it again with the next question.
   function dropQueue() {
     sentOnce = false;
-    for (const q of queue) { q.m.classList.remove("queued"); q.m.classList.add("dropped"); q.m.title = "Nicht gesendet"; }
+    for (const q of queue) { q.m.classList.remove("queued"); q.m.classList.add("dropped"); q.m.title = "Not sent"; }
     queue = [];
   }
   $("chat-stop").onclick = () => { dropQueue(); window.api.chatStop(); };
@@ -151,21 +151,21 @@
     retry = after || retry;
     if (loginBox) return;
     setCollapsed(false);
-    loginBox = add("error", "Du bist bei Claude nicht angemeldet.");
+    loginBox = add("error", "You are not signed in to Claude.");
     const b = document.createElement("button");
-    b.textContent = "Mit claude.ai anmelden";
+    b.textContent = "Sign in with claude.ai";
     b.className = "login-btn";
     b.onclick = () => { b.disabled = true; window.api.chatLogin(); };
     loginBox.appendChild(document.createElement("br"));
     loginBox.appendChild(b);
   }
   window.api.onAuthEvent((m) => {
-    if (m.state === "start") add("tool", "Anmeldung im Browser … bitte dort bestätigen.");
+    if (m.state === "start") add("tool", "Signing in in the browser … please confirm there.");
     else if (m.state === "output" && /https?:\/\//.test(m.text)) add("tool", m.text);
-    else if (m.state === "failed") { add("error", "Anmeldung fehlgeschlagen."); loginBox?.remove(); loginBox = null; offerLogin(); }
+    else if (m.state === "failed") { add("error", "Sign-in failed."); loginBox?.remove(); loginBox = null; offerLogin(); }
     else if (m.state === "done") {
       loginBox?.remove(); loginBox = null;
-      add("tool", "Angemeldet.");
+      add("tool", "Signed in.");
       const r = retry; retry = null;
       if (r === "remote") window.api.remoteToggle();
       else if (r === "chat" && lastAsk) { setBusy(true); window.api.chatAsk(lastAsk); }
