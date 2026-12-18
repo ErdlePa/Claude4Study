@@ -202,7 +202,7 @@
         h("div", { class: "grange" }, numIn("y_min"), h("span", {}, "≤ y ≤"), numIn("y_max")),
         h("div", { class: "grange" }, txtIn("x_label", "x axis, e.g. t in s"), txtIn("y_label", "y axis, e.g. v in m/s")),
         h("div", { class: "grange" }, txtIn("title", "Title (optional, $…$ allowed)")),
-        h("div", { class: "gchecks" }, check("equal_axes", "Axes 1:1"), check("grid", "Grid", true), check("legend", "Legend", true), check("x_pi", "x in steps of π")),
+        h("div", { class: "gchecks" }, check("equal_axes", "Axes 1:1"), check("grid", "Grid", true), check("legend", "Show formulas in the graph"), check("sliders_below", "Sliders below the graph"), check("x_pi", "x in steps of π")),
       );
     }
     buildRow(e, i) {
@@ -365,5 +365,82 @@
     }
   }
 
+  // Sliders as a bar below a graph (graph option sliders_below), usable without the panel.
+  class SliderBars {
+    constructor(board, container, getPanel) {
+      this.board = board;
+      this.container = container;
+      this.getPanel = getPanel;
+      this.bars = new Map(); // item id -> { el, sig }
+    }
+    rowsOf(it) {
+      if (!it.sliders_below) return [];
+      let results;
+      try { results = GraphEngine.analyze(it); } catch { return []; }
+      return results
+        .filter((r) => r.kind === "define_var" && !r.error && !it.exprs[r.index].hidden && GraphEngine.classify(it.exprs[r.index].text).slider)
+        .map((r) => {
+          const e = it.exprs[r.index];
+          const name = GraphEngine.classify(e.text).name;
+          return { index: r.index, name, value: r.value, s: { min: Math.min(-10, r.value), max: Math.max(10, r.value), step: 0.1, ...(e.slider ?? {}) } };
+        });
+    }
+    sync() {
+      const seen = new Set();
+      const z = this.board.cam.z;
+      for (const it of this.board.items.values()) {
+        if (it.type !== "graph") continue;
+        const rows = this.rowsOf(it);
+        if (!rows.length) continue;
+        seen.add(it.id);
+        let bar = this.bars.get(it.id);
+        const sig = rows.map((r) => `${r.index}:${r.name}:${r.s.min}:${r.s.max}:${r.s.step}`).join("|");
+        if (!bar || bar.sig !== sig) {
+          bar?.el.remove();
+          bar = { el: h("div", { class: "floating sbar" }), sig };
+          bar.el.addEventListener("pointerdown", (e) => e.stopPropagation());
+          bar.el.addEventListener("wheel", (e) => e.stopPropagation());
+          for (const r of rows) bar.el.append(this.buildRow(it.id, r, bar));
+          this.container.appendChild(bar.el);
+          this.bars.set(it.id, bar);
+        }
+        for (const r of rows) {
+          const range = bar.el.querySelector(`input[data-i="${r.index}"]`);
+          if (range && document.activeElement !== range && +range.value !== r.value) range.value = r.value;
+          const val = bar.el.querySelector(`.sval[data-i="${r.index}"]`);
+          if (val) val.textContent = fmt(r.value, 3);
+        }
+        const [sx, sy] = this.board.worldToScreen(it.x, it.y);
+        bar.el.style.left = `${sx}px`;
+        bar.el.style.top = `${sy + it.height * z + 6}px`;
+        bar.el.style.width = `${Math.max(180, it.width * z)}px`;
+      }
+      for (const [id, bar] of this.bars) if (!seen.has(id)) { bar.el.remove(); this.bars.delete(id); }
+    }
+    buildRow(id, r, bar) {
+      const range = h("input", { type: "range", "data-i": r.index, min: r.s.min, max: r.s.max, step: r.s.step, value: r.value });
+      range.addEventListener("pointerdown", () => this.board.recordUpdate([id]));
+      let raf = 0;
+      range.addEventListener("input", () => {
+        if (raf) return;
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          const it = this.board.items.get(id);
+          if (!it) return;
+          const v = +(+range.value).toFixed(6);
+          const exprs = it.exprs.map((e, k) => (k === r.index ? { ...e, text: `${r.name} = ${v}` } : e));
+          this.board.updateItem(id, { exprs }, { record: false });
+          const panel = this.getPanel();
+          if (panel?.id === id) panel.refresh();
+        });
+      });
+      return h("div", { class: "srow" },
+        h("span", { class: "sname" }, r.name),
+        range,
+        h("span", { class: "sval", "data-i": r.index }, fmt(r.value, 3)));
+    }
+  }
+
   window.GraphPanel = GraphPanel;
+  window.SliderBars = SliderBars;
 })();

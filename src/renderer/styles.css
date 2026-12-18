@@ -66,6 +66,9 @@ body.capturing #selection-layer { visibility: hidden; }
 .sel-frame { position: absolute; border: 1.5px dashed #5aa9f5; border-radius: 6px; }
 .sel-frame.graph { border-color: #c96442; }
 .sel-handle { position: absolute; pointer-events: auto; }
+.sel-bars { position: absolute; display: flex; gap: 4px; pointer-events: none; }
+.sel-bars .sel-handle { position: static; }
+.sel-handle.move.rows { cursor: pointer; background: #3a6ea5; }
 .sel-handle.resize { width: 14px; height: 14px; background: #c96442; border: 2px solid #fff; border-radius: 3px; cursor: nwse-resize; }
 .sel-handle.move { background: #c96442; color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 6px 6px 0 0; cursor: move; user-select: none; }
 
@@ -179,3 +182,10 @@ body.teach #board-wrap { box-shadow: inset 0 0 0 2px rgba(201,100,66,.45); }
 #chat-form button { background: #3a3e46; color: inherit; border: 0; border-radius: 8px; padding: 0 9px; cursor: pointer; }
 #chat-form button.on { background: #2f6b3f; }
 #chat .login-btn { margin-top: 4px; background: #3a6ea5; color: #fff; border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+
+/* sliders below a graph */
+.sbar { position: absolute; z-index: 4; display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; font-size: 12px; }
+.sbar .srow { display: flex; align-items: center; gap: 6px; }
+.sbar .sname { min-width: 18px; font-style: italic; color: #c3c8cf; }
+.sbar input[type="range"] { flex: 1; min-width: 0; accent-color: #c96442; }
+.sbar .sval { min-width: 44px; text-align: right; color: #c3c8cf; font-variant-numeric: tabular-nums; }
