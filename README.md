@@ -23,7 +23,7 @@ The app is only the board. All conversation happens in Claude Code, so it works 
 
 - the **whiteboard MCP server** ([.mcp.json](.mcp.json), [tools/mcp-server.mjs](tools/mcp-server.mjs)), which gives Claude the board tools (`board_do`, `graph`, `write`, `board_screenshot`, …) directly
 - the **whiteboard skill** ([.claude/skills/whiteboard](.claude/skills/whiteboard/SKILL.md)), with a fast workflow and recipes for formulas, derivations, graphs with sliders and diagrams
-- [CLAUDE.md](CLAUDE.md), the project instructions, and [.claude/settings.json](.claude/settings.json), which allows the board tools so Claude doesn't ask before every drawing
+- [CLAUDE.md](CLAUDE.md), the project instructions, and [.claude/settings.json](.claude/settings.json), which allows the board tools so Claude doesn't ask before every drawing, and adds a short board state to each of your messages (a prompt hook, [tools/prompt-hook.mjs](tools/prompt-hook.mjs)), so Claude can start drawing at once
 
 ## Requirements
 
@@ -66,6 +66,7 @@ The app must be running while Claude draws. The first time, Claude Code asks you
 | Move / zoom | Right-drag, middle-drag or Space+drag to pan. Mouse wheel or pinch to zoom. The board has no edges |
 | Show everything | `F` |
 | Undo | Ctrl+Z |
+| Take back Claude's last answer | ↶C or Alt+Z (Ctrl+Z brings it back) |
 | Boards | 📂 or Ctrl+O, or click the board name at the bottom left: open, rename or delete boards (deleted boards go to the Recycle Bin). 🗋 starts a new board |
 | Stop Claude | Esc stops whatever Claude is still drawing |
 | Study / Teach | The switch in the toolbar (see below) |

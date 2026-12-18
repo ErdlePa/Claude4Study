@@ -291,6 +291,24 @@
       this.updateSelectionOverlay();
       return it;
     }
+    // Remember the current state of items (and which ones don't exist yet), so a
+    // change to several of them can be undone in one step.
+    pushSnapshot(ids) {
+      const items = ids.map((id) => this.items.get(id)).filter(Boolean).map((it) => structuredClone(it));
+      this.undoStack.push({ type: "snapshot", items, absent: ids.filter((id) => !this.items.has(id)) });
+    }
+    // Put saved copies of items back (replacing the current version, or adding it again).
+    restoreItems(saved) {
+      for (const s of saved) {
+        const it = structuredClone(s);
+        if (this.items.has(it.id)) {
+          this.items.set(it.id, it);
+          this.#rerender(it);
+        } else this.addItem(it, { record: false });
+      }
+      this.onChange?.();
+      this.updateSelectionOverlay();
+    }
     // Remember the current state of items, so the next change to them can be undone.
     recordUpdate(ids) {
       const items = ids.map((id) => this.items.get(id)).filter(Boolean).map((it) => structuredClone(it));
@@ -321,7 +339,11 @@
       const op = this.undoStack.pop();
       if (!op) return;
       if (op.type === "add") this.removeItems(op.items.map((i) => i.id), { record: false });
-      else if (op.type === "update") {
+      else if (op.type === "snapshot") {
+        this.removeItems(op.absent, { record: false });
+        this.restoreItems(op.items);
+        this.onSelectionChange?.([...this.selection]);
+      } else if (op.type === "update") {
         for (const saved of op.items) {
           this.items.set(saved.id, saved);
           this.#rerender(saved);
@@ -339,7 +361,7 @@
       this.items.clear();
       this.els.clear();
       this.undoStack = [];
-      this.seq = { u: 0, c: 0 };
+      this.seq = { u: 0, c: 0, g: 0 };
       this.cam = { x: -100, y: -100, z: 1 };
       this.applyCamera();
       this.onChange?.();
@@ -355,10 +377,12 @@
         if (!data) return;
         for (const it of data.items ?? []) this.addItem(it, { record: false });
         // Continue numbering after the highest existing id, so new items never reuse an id.
-        const seq = { u: 0, c: 0, ...(data.seq ?? {}) };
-        for (const id of this.items.keys()) {
-          const m = /^([uc])(\d+)$/.exec(id);
+        const seq = { u: 0, c: 0, g: 0, ...(data.seq ?? {}) };
+        for (const it of this.items.values()) {
+          const m = /^([uc])(\d+)$/.exec(it.id);
           if (m) seq[m[1]] = Math.max(seq[m[1]], +m[2]);
+          const g = /^g(\d+)$/.exec(it.group ?? "");
+          if (g) seq.g = Math.max(seq.g, +g[1]);
         }
         this.seq = seq;
         if (data.cam) { this.cam = data.cam; this.applyCamera(); }
@@ -734,6 +758,7 @@
           if (it.title) e.title = it.title;
         }
         if (it.type === "pin") e.n = it.n;
+        if (it.group) e.group = it.group;
         if (this.selection.has(it.id)) e.selected = true;
         if (it.by === "user" && this.userChangedSinceTurn.has(it.id)) e.new = true;
         entries.push(e);

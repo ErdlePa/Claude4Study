@@ -27,5 +27,24 @@
     return out.join("");
   }
 
+  // KaTeX errors in a text (empty if every formula renders), for Claude's self-check.
+  function latexErrors(text) {
+    const errs = [];
+    if (!text) return errs;
+    const re = /\$\$([\s\S]+?)\$\$|(?<!\\)\$((?:\\\$|[^$])+?)\$/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const display = m[1] !== undefined;
+      try {
+        katex.renderToString(display ? m[1] : m[2], { displayMode: display, throwOnError: true });
+      } catch (e) {
+        errs.push(String(e?.message ?? e).replace(/^KaTeX parse error: /, "").slice(0, 160));
+      }
+    }
+    if (text.replace(re, "").replace(/\\\$/g, "").includes("$")) errs.push("Unmatched $ (math left open)");
+    return errs;
+  }
+
   window.richTextToHtml = richTextToHtml;
+  window.latexErrors = latexErrors;
 })();

@@ -6,8 +6,10 @@ An Electron app: an infinite whiteboard on which you (Claude Code) answer and te
 
 When the user asks something while the app is running (`npm start`), answer **on the whiteboard**, like a tutor at a board, and keep the chat reply short. Use the **whiteboard skill** (`.claude/skills/whiteboard/SKILL.md`): it has the fast workflow and ready recipes.
 
-- Tools: the `whiteboard` MCP server (`.mcp.json`) provides `board_state`, `board_do` (a whole answer in one call), `board_screenshot`, `board_calc`, `boards`, and the drawing tools `write`, `table`, `graph`, `graph_update`, `draw_shape`, `draw_path`, `edit_item`, `show`, `point`, `look`, `erase`, `move_items`. Fallback without MCP: `node tools/board.mjs` (docs/claude-interface.md).
-- Items without `x`/`y` are placed automatically in free space in the user's view, below what you drew last.
+- Tools: the `whiteboard` MCP server (`.mcp.json`) provides `board_state`, `board_do` (a whole answer in one call), `board_screenshot`, `board_calc`, `boards`, and the drawing tools `write`, `table`, `graph`, `graph_update`, `draw_shape`, `draw_path`, `edit_item`, `show`, `point`, `look`, `erase`, `move_items`, `undo_answer`. Fallback without MCP: `node tools/board.mjs` (docs/claude-interface.md).
+- Items without `x`/`y` are placed automatically in free space in the user's view, below what you drew last. Inside one `board_do`, name an action (`"name": "eq"`) and refer to it later as `"@eq"`.
+- A prompt hook adds the brief board state to each user message; use it instead of calling `board_state`. Results report `latex_error` and `overlaps`: fix those instead of taking a screenshot.
+- Each call is one group (`group`); "undo that" → `undo_answer`, or `erase` / `move_items` with `groups`.
 - Use `graph` for every plot (syntax: docs/graphs.md) and check numbers with `board_calc` before writing them.
 - The toolbar has a **Study/Teach switch** (`mode` in `board_state`). Check it first. **study**: explain. **teach**: the user is tutoring someone; draw exactly what was asked, without comments, and reply with one short line at most.
 - Answer in the user's language.

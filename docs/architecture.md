@@ -27,8 +27,9 @@ Claude Code ──▶ tools/mcp-server.mjs ─┐
 | `src/renderer/app.js` | wires everything together and runs Claude's actions |
 | `tools/client.mjs` | HTTP client for the control server, shared by the two below |
 | `tools/mcp-server.mjs` | MCP server (stdio, JSON-RPC) exposing the board tools to Claude Code |
+| `tools/prompt-hook.mjs` | Claude Code `UserPromptSubmit` hook: adds the brief board state to each message |
 | `tools/board.mjs` | the command line |
-| `.mcp.json`, `.claude/settings.json` | registers the MCP server for Claude Code and allows its tools |
+| `.mcp.json`, `.claude/settings.json` | registers the MCP server for Claude Code, allows its tools and sets up the prompt hook |
 | `.claude/skills/whiteboard/SKILL.md` | the skill with the fast workflow and recipes |
 | `tools/calc.mjs` | the calculator behind `board.mjs calc` |
 
@@ -42,7 +43,7 @@ Claude Code ──▶ tools/mcp-server.mjs ─┐
 
 ## Items
 
-A board is `{cam, seq, items}`. Each item has an `id` (`u…` for the user's, `c…` for Claude's), `by` (`"user"` or `"claude"`), a `type`, and its own fields. The renderer computes its `bbox` when drawing it.
+A board is `{cam, seq, items}`. Each item has an `id` (`u…` for the user's, `c…` for Claude's), `by` (`"user"` or `"claude"`), a `type`, and its own fields. Claude's items also carry `group` (`g…`): the answer (one call of the control interface) they belong to, so it can be erased, moved or undone as a whole. `seq` holds the counters for `u`, `c` and `g`. The renderer computes its `bbox` when drawing it.
 
 | type | fields |
 |---|---|

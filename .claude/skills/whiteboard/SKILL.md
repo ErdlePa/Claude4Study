@@ -9,12 +9,14 @@ The whiteboard tools come from the `whiteboard` MCP server (`mcp__whiteboard__*`
 
 ## The fastest path
 
-1. **`board_state`** (brief by default) tells you the `mode`, the user's view, a free spot, and what is in view, new or selected. Skip it only for a follow-up to something you just drew.
+1. **The board state** (`mode`, the user's view, a free spot, what is in view, new or selected) usually arrives with the user's message, added by the project's prompt hook ("Claude4Study whiteboard is open …"). Then don't call `board_state`. Call it only when that note is missing or you need `full: true`.
 2. **One `board_do` call per answer**, containing every action. Leave out `x`/`y`: items are then placed automatically in free space in the user's view, each one below the item you drew last. Use `below` / `right_of` (an item id) for explicit layout and `show` at the end.
 3. **Check numbers** with `board_calc` (or the values that `graph` returns) before writing them. Never draw curves by hand: use `graph`.
-4. Look (`board_screenshot`) only when the user refers to their handwriting or the layout matters. The image comes back directly.
+4. **Read the results instead of looking.** A result with `latex_error` means the formula did not render: fix it with `edit_item`. `overlaps: [ids]` means the item covers others: `move_items` it (or them). Take a screenshot (`board_screenshot`) only when the user refers to their handwriting or a sketch's look matters. The image comes back directly.
 
-Ids inside a single `board_do` call are not known in advance. To refer to an earlier action of the same batch, rely on automatic placement (each item goes below the previous one), or make a second call.
+**References inside one call:** give an action `"name": "eq"` and use `"@eq"` later wherever an id goes (`below`, `right_of`, `above`, `left_of`, `id`, `ids`); `"@prev"` is the item drawn just before.
+
+**Answers are groups:** each call returns a `group` (e.g. `"g4"`). To redo an answer, `erase` with `groups: ["g4"]` and draw it again; to make room, `move_items` with `groups`. When the user says "undo that" / "nimm das zurück", call `undo_answer` (it also restores what that answer changed). The user's ↶C button (Alt+Z) does the same.
 
 ## Mode
 
@@ -31,12 +33,13 @@ Always answer in the user's language.
 ```
 Automatic placement puts it in the user's view, so no `show` is needed.
 
-**A derivation step by step**: a heading at size 40, then one `write` per step. Each step lands below the previous one. Highlight the result in a colour, and use `draw_shape` with `kind: "rect"` around it if it matters:
+**A derivation step by step**: a heading at size 40, then one `write` per step. Each step lands below the previous one. Highlight the result in a colour, put a graph beside the widest line with `right_of`, and use `draw_shape` with `kind: "rect"` around the result if it matters:
 ```json
 {"actions": [
   {"tool": "write", "input": {"text": "Free fall", "size": 40, "color": "yellow"}},
-  {"tool": "write", "input": {"text": "$m\\ddot{x} = -mg \\;\\Rightarrow\\; \\dot{x}(t) = v_0 - gt$"}},
-  {"tool": "write", "input": {"text": "$x(t) = x_0 + v_0 t - \\tfrac{1}{2} g t^2$", "color": "green", "size": 32}}
+  {"tool": "write", "name": "eq", "input": {"text": "$m\\ddot{x} = -mg \\;\\Rightarrow\\; \\dot{x}(t) = v_0 - gt$"}},
+  {"tool": "write", "input": {"text": "$x(t) = x_0 + v_0 t - \\tfrac{1}{2} g t^2$", "color": "green", "size": 32}},
+  {"tool": "graph", "input": {"right_of": "@eq", "expressions": ["x(t) = x_0 + v_0 t - g t^2/2", "x_0 = 10", "v_0 = 5", "g = 9.81"], "x_min": 0, "x_max": 3, "x_label": "t in s", "y_label": "x in m"}}
 ]}
 ```
 
@@ -58,7 +61,7 @@ Then `graph_update` with `animate: {"variable": "t", "from": 0, "to": 10, "durat
 
 **Arrows and labels** (forces, vectors, sketches): `draw_shape` with `kind: "arrow"`, absolute coordinates, and `label: "$\\vec F_G$"`. Get a free area from `board_state` (`free_spot_600x400`) and draw relative to it.
 
-**Fixing something**: `edit_item` (new text, colour or size) instead of erase + rewrite. `move_items` to make room.
+**Fixing something**: `edit_item` (new text, colour or size) instead of erase + rewrite. `move_items` to make room. A whole wrong answer: `undo_answer`, or `erase` with its `groups`.
 
 ## Layout and style
 

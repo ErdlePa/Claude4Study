@@ -28,13 +28,24 @@ const EXTRA_TOOLS = [
     name: "board_do",
     description:
       "Run several whiteboard actions in order in one call (fastest for a whole answer): " +
-      "[{tool, input}, ...] with the same tools and inputs as the individual whiteboard tools. Returns one result per action.",
+      "[{tool, input, name?}, ...] with the same tools and inputs as the individual whiteboard tools. " +
+      "Give an action a name and use \"@name\" (or \"@prev\" for the item drawn just before) in later actions wherever an id goes: " +
+      "below/right_of/above/left_of, id, ids. The call is one group (returned as group, e.g. \"g4\"): erase or move_items with groups: [\"g4\"] " +
+      "takes the whole answer. Each drawn item is checked: latex_error (formula did not render) and overlaps (ids it covers) appear in its result.",
     inputSchema: {
       type: "object",
       properties: {
         actions: {
           type: "array",
-          items: { type: "object", properties: { tool: { type: "string" }, input: { type: "object" } }, required: ["tool", "input"] },
+          items: {
+            type: "object",
+            properties: {
+              tool: { type: "string" },
+              input: { type: "object" },
+              name: { type: "string", description: "Name for the item this action draws, used as \"@name\" by later actions" },
+            },
+            required: ["tool", "input"],
+          },
         },
         ...fastProp,
       },
@@ -106,8 +117,8 @@ function content(result) {
 async function runTool(name, args = {}) {
   if (BOARD_NAMES.has(name)) {
     const { fast, ...input } = args;
-    const { results } = await call("POST", "/actions", { actions: [{ tool: name, input }], fast: !!fast });
-    return results[0];
+    const { group, results } = await call("POST", "/actions", { actions: [{ tool: name, input }], fast: !!fast });
+    return { ...results[0], group };
   }
   switch (name) {
     case "board_do":

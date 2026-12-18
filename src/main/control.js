@@ -10,6 +10,29 @@ const { validate } = require("./tools");
 
 const DEFAULT_PORT = 47815;
 
+// Inside one batch of actions, an action can be given a "name" and later ones can
+// use "@name" (or "@prev" for the previous item) wherever an item id goes.
+const REF_KEYS = ["below", "right_of", "above", "left_of", "id", "ids"];
+function resolveRefs(input, names, prev) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const one = (v) => {
+    if (typeof v !== "string" || !v.startsWith("@")) return v;
+    const key = v.slice(1);
+    if (key === "prev" || key === "last") {
+      if (!prev) throw new Error(`${v}: no item was drawn before this action`);
+      return prev;
+    }
+    if (!(key in names)) throw new Error(`Unknown reference ${v}: give an earlier action "name": "${key}"`);
+    return names[key];
+  };
+  const out = { ...input };
+  for (const k of REF_KEYS) {
+    if (Array.isArray(out[k])) out[k] = out[k].map(one);
+    else if (k in out) out[k] = one(out[k]);
+  }
+  return out;
+}
+
 function startControlServer({ userDataDir, getWin, runAction, boards }) {
   const token = crypto.randomBytes(24).toString("hex");
   const shotDir = path.join(userDataDir, "shots");
@@ -85,18 +108,36 @@ function startControlServer({ userDataDir, getWin, runAction, boards }) {
     if (req.method === "POST" && url.pathname === "/actions") {
       const actions = Array.isArray(body?.actions) ? body.actions : [];
       await reveal();
+      // One call = one answer = one group, so it can be erased, moved or undone as a whole.
+      const { group } = await runAction({ tool: "begin_group", input: {} });
+      const names = {};
+      let prev = null;
       const results = [];
       for (const a of actions) {
-        const err = validate(a.tool, a.input);
-        if (err) {
-          results.push({ tool: a.tool, error: err });
+        const { name: inName, ...rest } = a.input ?? {};
+        const name = a.name ?? inName;
+        const head = { tool: a.tool, ...(name ? { name } : {}) };
+        let input;
+        try {
+          input = resolveRefs(a.input && typeof a.input === "object" ? rest : a.input, names, prev);
+        } catch (e) {
+          results.push({ ...head, error: e.message });
           continue;
         }
-        const res = await runAction({ tool: a.tool, input: a.input, fast: !!(body.fast || a.fast) });
-        results.push({ tool: a.tool, ...publish(res, a.tool) });
+        const err = validate(a.tool, input);
+        if (err) {
+          results.push({ ...head, error: err });
+          continue;
+        }
+        const res = await runAction({ tool: a.tool, input, fast: !!(body.fast || a.fast) });
+        if (res?.id) {
+          prev = res.id;
+          if (name) names[name] = res.id;
+        }
+        results.push({ ...head, ...publish(res, a.tool) });
         if (res?.interrupted) break;
       }
-      return { results };
+      return { group, results };
     }
     throw Object.assign(new Error("not found"), { status: 404 });
   }

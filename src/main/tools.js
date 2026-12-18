@@ -217,20 +217,32 @@ const TOOLS = [
   },
   {
     name: "erase",
-    description: "Remove items from the board by id (yours or the student's).",
+    description: "Remove items from the board by id (yours or the student's), or whole answers by group id (every board_do call is one group, e.g. \"g4\").",
     input_schema: {
       type: "object",
-      properties: { ids: { type: "array", items: { type: "string" } } },
-      required: ["ids"],
+      properties: {
+        ids: { type: "array", items: { type: "string" } },
+        groups: { type: "array", items: { type: "string" }, description: "Group ids: remove every item of these answers" },
+      },
     },
   },
   {
+    name: "undo_answer",
+    description:
+      "Take back your last answer (the last call that changed the board), like the user's ↶C button (Alt+Z): removes what it drew and restores what it changed or erased. The user can redo it with Ctrl+Z.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
     name: "move_items",
-    description: "Move items by an offset, e.g. to make room.",
+    description: "Move items (by id) or whole answers (by group id) by an offset, e.g. to make room.",
     input_schema: {
       type: "object",
-      properties: { ids: { type: "array", items: { type: "string" } }, dx: num, dy: num },
-      required: ["ids", "dx", "dy"],
+      properties: {
+        ids: { type: "array", items: { type: "string" } },
+        groups: { type: "array", items: { type: "string" }, description: "Group ids: move every item of these answers" },
+        dx: num, dy: num,
+      },
+      required: ["dx", "dy"],
     },
   },
 ];
@@ -260,6 +272,8 @@ function validate(name, input) {
     return "Give both x and y, a placement (below / right_of / above / left_of an item id), or neither for automatic placement";
   if (name === "draw_path" && !input.points.every((p) => Array.isArray(p) && p.length >= 2 && p.every(Number.isFinite)))
     return 'Field "points" must be [[x,y], ...] numbers';
+  if ((name === "erase" || name === "move_items") && !input.ids?.length && !input.groups?.length)
+    return "Give ids or groups";
   if (name === "show" && !input.ids && !["x", "y", "width", "height"].every((k) => k in input))
     return "Give either ids or x, y, width and height";
   return null;

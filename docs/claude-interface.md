@@ -4,6 +4,7 @@ Claude Code (or any script on the same computer) controls the running app throug
 
 - **The MCP server** [`tools/mcp-server.mjs`](../tools/mcp-server.mjs), registered for this project in [`.mcp.json`](../.mcp.json). It gives Claude Code the board as native tools (`mcp__whiteboard__…`): every drawing tool below, plus `board_do` (several actions in one call), `board_state` (brief by default, `full: true` for everything), `board_screenshot` (returns the image itself), `board_calc` and `boards` (`action`: list, open, new, rename, delete). Every drawing tool also accepts `fast: true`. This is the fastest way: no shell, no temporary files, no escaping.
 - **The command line** `tools/board.mjs`, for scripts and as a fallback.
+- **A prompt hook** [`tools/prompt-hook.mjs`](../tools/prompt-hook.mjs), set up in [`.claude/settings.json`](../.claude/settings.json) (`UserPromptSubmit`). It adds the brief board state (mode, view, free spot, items in view) to each of your messages, so Claude can draw right away without calling `board_state` first. It prints nothing when the app is not running.
 
 The HTTP server The server listens on `127.0.0.1` only, refuses requests from web pages (any request with an `Origin` header), and requires a random token that changes on every start. The app writes the port and token to `control.json` in its data folder. `tools/board.mjs` reads that file and wraps everything in commands.
 
@@ -48,11 +49,34 @@ The board is an infinite plane in world units. x grows to the right and y grows 
 
 The actions run in order and the results come back in the same order. An action with invalid input returns an `error` and the rest still run. Esc in the app interrupts the rest.
 
+### Names and references
+
+Ids are only known after drawing, so inside one batch an action can get a `name`, and later actions use `"@name"` wherever an item id goes (`below`, `right_of`, `above`, `left_of`, `id`, `ids`). `"@prev"` is the item drawn by the action before. The example above, without guessing ids:
+
+```json
+[
+  { "tool": "write", "name": "title", "input": { "text": "Derivative", "size": 44, "color": "yellow" } },
+  { "tool": "write", "name": "def", "input": { "text": "$$f'(x_0) = \\lim_{h \\to 0} \\frac{f(x_0+h)-f(x_0)}{h}$$", "below": "@title" } },
+  { "tool": "graph", "input": { "right_of": "@def", "expressions": ["f(x) = x^2", "tangent(f, 1)"] } },
+  { "tool": "show", "input": { "ids": ["@title", "@prev"] } }
+]
+```
+
+Names last for one batch only. An unknown name returns an `error` for that action.
+
+### Self-check
+
+Results of `write`, `table`, `draw_shape` (its label) and `edit_item` contain `latex_error` when a formula does not render (KaTeX's message, or an unmatched `$`). Results of `write`, `table`, `graph` and `edit_item` contain `overlaps` (ids) when the item covers other items; your own arrows and paths don't count, since they point at things. Fix either with `edit_item` or `move_items` without taking a screenshot.
+
+### Answers as groups
+
+Every `/actions` call (one `board_do`, or one single tool call over MCP) is one **group**, returned as `group` (`"g4"`). Items drawn in it carry `group` in `state`. `erase` and `move_items` accept `groups: ["g4"]` to take or move a whole answer, and `undo_answer` takes back the last answer: it removes what that answer drew and restores what it changed or erased. The user has the same as the ↶C button in the toolbar (Alt+Z); Ctrl+Z brings the answer back.
+
 Colours: `white`, `yellow`, `orange`, `red`, `pink`, `purple`, `blue`, `cyan`, `green`, `gray`, or a hex code.
 
 | Tool | Input | Result |
 |---|---|---|
-| `write` | `text` (`$…$` and `$$…$$` LaTeX, `\n` line breaks), position, `size` (default 28), `color`, `max_width` (default 900) | `id`, `bbox` |
+| `write` | `text` (`$…$` and `$$…$$` LaTeX, `\n` line breaks), position, `size` (default 28), `color`, `max_width` (default 900) | `id`, `bbox` (+ `latex_error`, `overlaps`) |
 | `table` | `rows` (array of arrays of cells; `$math$` allowed), position, `size` (24), `color`, `header` (first row bold, default true) | `id`, `bbox` |
 | `draw_shape` | `kind` (`line`, `arrow`, `double_arrow`, `rect`, `ellipse`), `x1 y1 x2 y2`, `color`, `stroke_width`, `fill`, `dashed`, `label`, `label_size` | `id`, `bbox` |
 | `draw_path` | `points` `[[x, y], …]`, `color`, `stroke_width`, `closed`, `smooth` | `id`, `bbox` |
@@ -62,8 +86,9 @@ Colours: `white`, `yellow`, `orange`, `red`, `pink`, `purple`, `blue`, `cyan`, `
 | `show` | `ids`, or a region `x y width height`, `padding` | the new view |
 | `point` | `x y` (a glowing dot) or a region `x y width height` (circled) | |
 | `look` | region `x y width height`: moves the view there and returns a screenshot | `screenshot` path |
-| `erase` | `ids` | erased ids |
-| `move_items` | `ids`, `dx`, `dy` | moved ids |
+| `erase` | `ids` and/or `groups` | erased ids |
+| `move_items` | `ids` and/or `groups`, `dx`, `dy` | moved ids |
+| `undo_answer` | (nothing) | the group that was undone |
 
 Position means `x` and `y` (the top-left corner), **nothing** (the item is placed automatically in free space in the user's view, below the item drawn last, or else the first free spot scanning the view), or a **placement**: `below`, `right_of`, `above` or `left_of` an item id, with an optional `gap` (default 40). For `below` and `right_of`, an explicit `x` or `y` overrides the alignment.
 
@@ -97,7 +122,7 @@ If you'd rather not use `board.mjs`: every request needs the header `x-board-tok
 | `GET /state` (`?brief=1`) | | `{mode, whiteboard, board}` |
 | `GET /mode` | | `{mode}` |
 | `POST /screenshot` | `{}`, `{ui: true}` or `{x, y, width, height}` | `{screenshot}` (file path) |
-| `POST /actions` | `{actions: [{tool, input}], fast}` | `{results}` |
+| `POST /actions` | `{actions: [{tool, input, name}], fast}` | `{group, results}` |
 | `GET /boards` | | `{boards}` |
 | `POST /boards/open` | `{board: name or id}` | `{opened}` |
 | `POST /boards/new` | `{name}` | `{opened}` |

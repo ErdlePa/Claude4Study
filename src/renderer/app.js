@@ -164,6 +164,7 @@
   document.querySelectorAll("#toolbar .tool").forEach((b) => (b.onclick = () => selectTool(b.dataset.tool)));
   $("width").oninput = (e) => (board.penWidth = +e.target.value);
   $("undo").onclick = () => board.undo();
+  $("undo-claude").onclick = () => undoClaudeAnswer();
   $("fit").onclick = () => board.fitAll();
   $("new-board").onclick = async () => { await saveThumbnail(); await window.api.newBoard(); };
 
@@ -171,6 +172,7 @@
     if (isTyping(e)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); board.undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") { e.preventDefault(); openBrowser(); return; }
+    if (e.altKey && !e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); undoClaudeAnswer(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === "p") selectTool("pen");
@@ -225,14 +227,79 @@
 
   const bboxOut = (b) => [Math.round(b.x), Math.round(b.y), Math.round(b.w), Math.round(b.h)];
 
+  // ---------------- answers as groups ----------------
+  // Every call of Claude's (one board_do) is a group "g<n>": the items it drew get
+  // item.group, and the state of items it changed is kept, so the whole answer can
+  // be taken back with one click (↶C, Alt+Z) and undone again with Ctrl+Z.
+  const groupLog = []; // [{ id, added: Set<id>, before: Map<id, copy> }]
+  let currentGroup = null;
+  function beginGroup() {
+    if (groupLog.length && !groupLog.at(-1).added.size && !groupLog.at(-1).before.size) groupLog.pop();
+    board.seq.g = (board.seq.g ?? 0) + 1;
+    currentGroup = `g${board.seq.g}`;
+    groupLog.push({ id: currentGroup, added: new Set(), before: new Map() });
+    if (groupLog.length > 50) groupLog.shift();
+    return currentGroup;
+  }
+  // Keep the state of an existing item before Claude changes it.
+  function remember(id) {
+    const g = groupLog.at(-1);
+    const it = board.items.get(id);
+    if (g?.id === currentGroup && it && !g.added.has(id) && !g.before.has(id)) g.before.set(id, structuredClone(it));
+  }
+  function undoClaudeAnswer({ stop = true } = {}) {
+    if (stop) interrupt(); // the button also stops what Claude is still drawing
+    while (groupLog.length && !groupLog.at(-1).added.size && !groupLog.at(-1).before.size) groupLog.pop();
+    let g = groupLog.pop();
+    if (!g) {
+      // After a restart: the newest group still on the board.
+      let max = 0;
+      for (const it of board.items.values()) max = Math.max(max, +(/^g(\d+)$/.exec(it.group ?? "")?.[1] ?? 0));
+      if (!max) return null;
+      const id = `g${max}`;
+      g = { id, added: new Set([...board.items.values()].filter((it) => it.group === id).map((it) => it.id)), before: new Map() };
+    }
+    const ids = [...new Set([...g.added, ...g.before.keys()])];
+    if (!ids.length) return null;
+    board.select([]);
+    board.pushSnapshot(ids);
+    board.removeItems([...g.added], { record: false });
+    board.restoreItems([...g.before.values()]);
+    currentGroup = null;
+    return g.id;
+  }
+
+  // ---------------- self-check of what Claude drew ----------------
+  const BLOCKS = ["text", "table", "graph"];
+  const shrink = (b, d) => ({ x: b.x + d, y: b.y + d, w: Math.max(0, b.w - 2 * d), h: Math.max(0, b.h - 2 * d) });
+  const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  function selfCheck(it, res) {
+    const tex = it.type === "shape" ? it.label : it.type === "text" || it.type === "table" ? it.text : null;
+    const errs = tex ? latexErrors(tex) : [];
+    if (errs.length) res.latex_error = errs.join("; ");
+    if (BLOCKS.includes(it.type)) {
+      // Arrows and paths of Claude's are meant to point at things, so they don't count.
+      const b = shrink(it.bbox, 4);
+      const hits = [...board.items.values()]
+        .filter((o) => o.id !== it.id && !(o.by === "claude" && (o.type === "shape" || o.type === "path")) && meets(b, o.bbox))
+        .map((o) => o.id);
+      if (hits.length) res.overlaps = hits.slice(0, 8);
+    }
+    return res;
+  }
+
   async function draw(item, action) {
     item.id = board.nextId("claude");
     item.by = "claude";
+    if (currentGroup) {
+      item.group = currentGroup;
+      groupLog.at(-1)?.added.add(item.id);
+    }
     const done = board.addItem(item, { animate: !action?.fast && window.__mode !== "teach" });
     board.lastClaudeId = item.id;
     board.ensureVisible(item.bbox);
     await done;
-    return { id: item.id, bbox: bboxOut(item.bbox) };
+    return selfCheck(item, { id: item.id, bbox: bboxOut(item.bbox) });
   }
 
   // x/y, or relative to another item: below / right_of / above / left_of (+ gap).
@@ -264,6 +331,13 @@
       return o;
     });
   }
+  // ids plus every item of the given groups
+  function withGroups(input) {
+    const gs = new Set(input.groups ?? []);
+    const ids = new Set(input.ids ?? []);
+    if (gs.size) for (const it of board.items.values()) if (gs.has(it.group)) ids.add(it.id);
+    return [...ids];
+  }
   function refreshPanel(id) {
     if (panel.id === id) panel.refresh();
   }
@@ -271,6 +345,12 @@
   async function runAction(action) {
     const { tool, input } = action;
     switch (tool) {
+      case "begin_group":
+        return { group: beginGroup() };
+      case "undo_answer": {
+        const undone = undoClaudeAnswer({ stop: false });
+        return undone ? { undone } : { error: "Nothing of yours to undo." };
+      }
       case "write": {
         const t = { type: "text", text: input.text, size: input.size ?? 28, color: color(input.color), maxWidth: input.max_width ?? 900 };
         Object.assign(t, place(input, () => board.measureText(t)));
@@ -307,6 +387,7 @@
       case "graph_update": {
         const it = board.items.get(input.id);
         if (it?.type !== "graph") return { error: `${input.id} is not a coordinate system` };
+        remember(it.id);
         let exprs = it.exprs.map((e) => ({ ...e }));
         for (const s of input.set ?? []) {
           if (!exprs[s.index]) continue;
@@ -358,6 +439,7 @@
       case "edit_item": {
         const it = board.items.get(input.id);
         if (!it) return { error: `No item with id ${input.id}` };
+        remember(it.id);
         const patch = {};
         if (input.text !== undefined) patch.text = input.text;
         if (input.rows) patch.text = rowsToTable(input.rows);
@@ -372,7 +454,7 @@
         }
         if (Object.keys(patch).length) board.updateItem(it.id, patch, { by: "claude" });
         refreshPanel(it.id);
-        return { id: it.id, bbox: bboxOut(it.bbox) };
+        return selfCheck(it, { id: it.id, bbox: bboxOut(it.bbox) });
       }
       case "draw_path":
         return draw({
@@ -414,12 +496,17 @@
       case "snapshot":
         return { image: await captureView({ ui: !!input.ui }), info: { view: bboxOut(board.viewRect()) } };
       case "erase": {
-        const erased = board.removeItems(input.ids, { by: "claude" });
-        board.updateSelectionOverlay();
+        const ids = withGroups(input);
+        ids.forEach(remember);
+        const erased = board.removeItems(ids, { by: "claude" });
+        board.select([...board.selection].filter((id) => board.items.has(id)));
         return { erased };
       }
-      case "move_items":
-        return { moved: board.moveItems(input.ids, input.dx, input.dy) };
+      case "move_items": {
+        const ids = withGroups(input);
+        ids.forEach(remember);
+        return { moved: board.moveItems(ids, input.dx, input.dy) };
+      }
     }
     return { error: `Unknown tool ${tool}` };
   }
