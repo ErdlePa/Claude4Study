@@ -183,6 +183,8 @@ const TOOLS = [
         y: num,
         width: num,
         height: num,
+        scale: { type: "number", description: "New size of a diagram (1 = normal)" },
+        params: { type: "object", description: "Diagram: parameters to change (angle, forces, labels, elements, f, g, …)" },
       },
       required: ["id"],
     },
@@ -229,6 +231,44 @@ const TOOLS = [
     },
   },
   {
+    name: "diagram",
+    description:
+      "Draw a ready-made physics sketch, correct and labelled, in one call. Kinds and their parameters:\n" +
+      "- incline: angle (deg, 30), forces ⊂ [gravity, normal, components, friction, applied] (default gravity, normal, components)\n" +
+      "- block (free-body diagram): forces: list of presets [gravity, normal, friction, applied, tension] or {dir: up|down|left|right|angle in deg (0 = right, 90 = up), length (1), label, color, from: \"center\"}; ground (true)\n" +
+      "- pendulum: angle (deg, 30), forces ⊂ [gravity, tension, components], swing (true)\n" +
+      "- spring: orientation horizontal|vertical, stretch (relative displacement, 0.3; negative = compressed), forces ⊂ [spring, gravity], coils\n" +
+      "- pulley (Atwood machine): forces ⊂ [gravity, tension, acceleration], h1, h2 (rope lengths)\n" +
+      "- projectile: angle (45), v0 (10), g (9.81), components (true), apex_velocity (true); returns range, max height, flight time\n" +
+      "- circular: angle of the body (40), forces ⊂ [velocity, centripetal], omega (true)\n" +
+      "- circuit: elements: a loop, the first one on the left side; each a type (battery, source, ac, resistor, capacitor, inductor, lamp, switch, ammeter, voltmeter, diode, wire) " +
+      "or {type, label, voltage, closed}, or {parallel: [elements]}; current (label of a current arrow)\n" +
+      "- lens (thin lens): f (focal length, negative = diverging), g (object distance), G (object height); draws the three principal rays and the computed image; returns b, B, magnification\n" +
+      "labels: {key: \"$LaTeX$\"} overrides any default label (keys: gravity, normal, friction, applied, tension, parallel, perpendicular, angle, mass, length, k, x, m1, m2, v0, range, h, r, v, F, omega, G, B, g, b, F', …). " +
+      "Units on the board are pixels; scale resizes (1 = normal, ~400–600 px wide).",
+    input_schema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["incline", "block", "pendulum", "spring", "pulley", "projectile", "circular", "circuit", "lens"] },
+        x: { type: "number", description: "Left edge. Omit x and y (and the placement fields) for automatic placement" },
+        y: { type: "number", description: "Top edge" },
+        ...placement,
+        scale: { type: "number", description: "Size factor, default 1" },
+        color: { type: "string", description: COLOR_DESC },
+        angle: num,
+        forces: { type: "array", items: {}, description: "Which forces/vectors to draw (see the kind)" },
+        labels: { type: "object", description: "Override labels, e.g. {\"gravity\": \"$m\\vec g$\"}" },
+        elements: { type: "array", items: {}, description: "circuit: the elements of the loop" },
+        current: { type: "string" },
+        orientation: { type: "string", enum: ["horizontal", "vertical"] },
+        stretch: num, v0: num, g: num, f: num, G: num, h1: num, h2: num, coils: num,
+        components: { type: "boolean" }, ground: { type: "boolean" }, swing: { type: "boolean" }, omega: { type: "boolean" }, distances: { type: "boolean" },
+      },
+      required: ["kind"],
+      position: true,
+    },
+  },
+  {
     name: "undo_answer",
     description:
       "Take back your last answer (the last call that changed the board), like the user's ↶C button (Alt+Z): removes what it drew and restores what it changed or erased. The user can redo it with Ctrl+Z.",
@@ -266,9 +306,9 @@ function validate(name, input) {
       (spec.type === "number" && (typeof val !== "number" || !Number.isFinite(val))) ||
       (spec.type === "string" && typeof val !== "string") ||
       (spec.type === "boolean" && typeof val !== "boolean") ||
-      (spec.type === "array" && !Array.isArray(val)) ||
-      (spec.enum && !spec.enum.includes(val));
+      (spec.type === "array" && !Array.isArray(val));
     if (bad) return `Field "${key}" has the wrong type`;
+    if (spec.enum && !spec.enum.includes(val)) return `Field "${key}" must be one of: ${spec.enum.join(", ")}`;
   }
   if (tool.input_schema.position && ("x" in input) !== ("y" in input) && !PLACED.some((k) => k in input))
     return "Give both x and y, a placement (below / right_of / above / left_of an item id), or neither for automatic placement";

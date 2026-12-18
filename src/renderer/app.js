@@ -270,11 +270,13 @@
   }
 
   // ---------------- self-check of what Claude drew ----------------
-  const BLOCKS = ["text", "table", "graph"];
+  const BLOCKS = ["text", "table", "graph", "diagram"];
   const shrink = (b, d) => ({ x: b.x + d, y: b.y + d, w: Math.max(0, b.w - 2 * d), h: Math.max(0, b.h - 2 * d) });
   const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   function selfCheck(it, res) {
-    const tex = it.type === "shape" ? it.label : it.type === "text" || it.type === "table" ? it.text : null;
+    const tex = it.type === "shape" ? it.label : it.type === "text" || it.type === "table" ? it.text
+      : it.type === "diagram" ? Diagrams.info.get(it)?.texts.join(" ") : null;
+    if (it.error) res.error = it.error;
     const errs = tex ? latexErrors(tex) : [];
     if (errs.length) res.latex_error = errs.join("; ");
     if (BLOCKS.includes(it.type)) {
@@ -471,6 +473,8 @@
         if (input.max_width) patch.maxWidth = input.max_width;
         if (input.width) patch.width = input.width;
         if (input.height) patch.height = input.height;
+        if (input.scale) patch.scale = input.scale;
+        if (input.params && it.type === "diagram") patch.params = { ...it.params, ...input.params };
         if (input.x !== undefined || input.y !== undefined) {
           const b = it.bbox;
           board.moveItems([it.id], (input.x ?? b.x) - b.x, (input.y ?? b.y) - b.y);
@@ -478,6 +482,16 @@
         if (Object.keys(patch).length) board.updateItem(it.id, patch, { by: "claude" });
         refreshPanel(it.id);
         return selfCheck(it, { id: it.id, bbox: bboxOut(it.bbox) });
+      }
+      case "diagram": {
+        if (!Diagrams.KINDS.includes(input.kind)) return { error: `Unknown diagram kind "${input.kind}" (${Diagrams.KINDS.join(", ")})` };
+        const { kind, scale, color: ink, x, y, below, right_of, above, left_of, gap, reserve, ...params } = input;
+        const d = { type: "diagram", kind, scale: scale ?? 1, color: color(ink), params };
+        Object.assign(d, place(input, () => board.sizeOf(d)));
+        const r = await draw(d, action);
+        const values = Diagrams.info.get(d)?.values;
+        if (values && Object.keys(values).length) r.values = values;
+        return r;
       }
       case "draw_path":
         return draw({

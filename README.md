@@ -5,6 +5,8 @@
 Use it to **study** (Claude explains) or to **teach** (you tutor someone, and Claude quietly puts the equations, graphs and tools you ask for on the board).
 
 - 📈 **Desmos-like coordinate systems:** functions, sliders, points, implicit equations, inequalities, parametric and polar curves, derivatives, tangents, integrals, Riemann sums, vectors, polygons, slope fields and vector fields. You and Claude can both edit them.
+- 🔧 **Physics diagrams in one step:** inclined plane with force components, free-body diagrams, pendulum, spring, Atwood machine, projectile motion, circular motion, circuits (series and parallel) and thin lenses with computed image and principal rays.
+- 〰️ **Differential equations:** `ode("x'' = -w^2 x - 2 d x'", 1, 0)` plots the solution, phase portraits and two-equation systems, with sliders for the parameters.
 - ✏️ **Whiteboard tools:** pen, highlighter, eraser, text with live LaTeX preview, shapes and arrows, tables, numbered pins, and select/move/resize.
 - 🧮 **Accurate numbers:** Claude checks results with a built-in calculator (derivatives, integrals, roots, extrema, limits, Taylor series, units, physical constants, matrices) before it writes them down.
 - 🗂️ **Several boards:** every board saves automatically, and you can reopen old ones from a list with previews.

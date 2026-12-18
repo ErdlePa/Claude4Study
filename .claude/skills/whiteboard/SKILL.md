@@ -67,11 +67,13 @@ Then `graph_update` with `animate: {"variable": "t", "from": 0, "to": 10, "durat
 
 **Calculus**: `["f(x) = x^3 - 3x", "f'(x)", "tangent(f, a)", "a = 1"]`, or `["f(x) = ...", "integral(f, 0, 2)", "riemann(f, 0, 2, n)", "n = 4"]`. The results contain the slope and the integral value.
 
-**Fields and ODEs**: `["y' = x - y", "(cos(t), sin(t))"]`, or a vector field `["(-y, x)"]` with `equal_axes: true`.
+**ODEs** (solved numerically, sliders work): `graph: ode("x'' = -w^2 x - 2 d x'", 1, 0); w = 3; d = 0.3 | x 0..10 | xl t in s` for x(t); add `"phase"` for the phase portrait; a system: `ode("x' = a x - b x y", "y' = b x y - c y", 2, 1, 30)`. Slope fields: `y' = x - y`; vector fields: `(-y, x)` with `eq`.
+
+**Physics sketches**: use `diagram` instead of drawing arrows yourself. In markup: `diagram: incline | angle 30 | forces gravity normal components friction`, `diagram: pendulum | angle 25 | forces gravity tension components`, `diagram: spring | stretch 0.3`, `diagram: block | forces gravity normal friction applied`, `diagram: pulley | forces gravity tension acceleration`, `diagram: projectile | angle 50 | v0 12`, `diagram: circular`, `diagram: lens | f 3 | g 5 | G 1.5`, `diagram: circuit | elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch | current I`. Change labels with `label.KEY $…$` (keys: docs/claude-interface.md). `projectile` and `lens` return computed values (range, image distance) to write next to them.
 
 **A value table**: `table` with `rows: [["$x$", "$f(x)$"], ["0", "1"], ...]`. Compute the values with `board_calc` first.
 
-**Arrows and labels** (forces, vectors, sketches): `draw_shape` with `kind: "arrow"`, absolute coordinates, and `label: "$\\vec F_G$"`. Get a free area from `board_state` (`free_spot_600x400`) and draw relative to it.
+**Other arrows and labels** (anything `diagram` doesn't cover): `draw_shape` with `kind: "arrow"`, absolute coordinates, and `label: "$\\vec F_G$"`. Get a free area from `board_state` (`free_spot_600x400`) and draw relative to it.
 
 **Fixing something**: `edit_item` (new text, colour or size) instead of erase + rewrite. `move_items` to make room. A whole wrong answer: `undo_answer`, or `erase` with its `groups`.
 

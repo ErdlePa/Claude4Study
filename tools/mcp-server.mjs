@@ -32,7 +32,9 @@ const EXTRA_TOOLS = [
       "Lines: '# Heading' (yellow), '## Sub' (orange), plain text with $inline$ LaTeX (consecutive lines = one block), '$$ display $$', " +
       "'! result' (green, larger), '> note' (small grey), '[red] ...' (colour for that line), '| a | b |' table rows, " +
       "'graph: y = x^2; a = 1 | x 0..3 | y -1..9 | xl t in s | yl x in m | eq | pi | panel | title T | w 500 | h 350' " +
-      "(rows separated by ';', graph syntax as in the graph tool; panel opens the sliders for the user), '---' starts a new column to the right. " +
+      "(rows separated by ';', graph syntax as in the graph tool, incl. ode(\"x'' = …\", x0, v0); panel opens the sliders for the user), " +
+      "'diagram: incline | angle 30 | forces gravity normal friction | label.gravity $m\\vec g$' (physics sketches, see the diagram tool; circuits: " +
+      "'diagram: circuit | elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch | current I'), '---' starts a new column to the right. " +
       "Returns the group, each item's id and bbox, and problems (latex_error, overlaps, graph row errors).",
     inputSchema: {
       type: "object",

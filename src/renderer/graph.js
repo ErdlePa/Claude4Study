@@ -9,6 +9,9 @@
 //   tangent(f, 1)        integral(f, 0, 2)       riemann(f, 0, 2, 6, "mid")
 //   vector((2, 1))       segment(P, Q)           polygon((0,0), (2,0), (1,2))
 //   y = x^2 {0 <= x <= 2}   (restriction)        "Note text"
+//   ode("x'' = -w^2 x - 2 d x'", 1, 0)   ODE solution x(t) through x(0)=1, x'(0)=0 (RK4)
+//   ode("y' = x - y", 2, 1)              first order, through y(1)=2  ("phase": plot x' against x)
+//   ode("x' = a x - b x y", "y' = c x y - d y", 2, 1, 30)   system: trajectory (x(t), y(t)), t from 0 to 30
 // log = log10, ln = natural log (as in Desmos).
 (function () {
   const SVGNS = "http://www.w3.org/2000/svg";
@@ -18,7 +21,7 @@
     return e;
   };
   const GRAPH_COLORS = ["#ef5b5b", "#5aa9f5", "#6ccf7f", "#b08cf0", "#f39c4a", "#f5d547", "#5ad6e0", "#f28fc4"];
-  const SPECIALS = new Set(["tangent", "integral", "riemann", "vector", "segment", "polygon"]);
+  const SPECIALS = new Set(["tangent", "integral", "riemann", "vector", "segment", "polygon", "ode"]);
   const VARS = new Set(["x", "y", "t", "r", "theta"]);
 
   const isNum = (v) => typeof v === "number" && Number.isFinite(v);
@@ -423,6 +426,9 @@
         r.valueText = `length ${fmt(r.value)}`;
         break;
       }
+      case "ode":
+        compileOde(r, scope);
+        break;
       case "polygon": {
         need(3);
         const pts = a.map((x) => pointArg(x, scope));
@@ -435,6 +441,80 @@
         break;
       }
     }
+  }
+
+  // ---------- differential equations: ode("x'' = …", x0, v0, t0) ----------
+  function compileOde(r, scope) {
+    const quoted = r.args.filter((s) => /^".*"$/.test(s)).map((s) => s.slice(1, -1).trim());
+    const nums = r.args.filter((s) => !/^".*"$/.test(s)).map((s) => numArg(s, scope));
+    const phase = quoted.includes("phase");
+    const eqs = quoted.filter((s) => s !== "phase").map((s) => {
+      const i = s.indexOf("=");
+      const m = /^([A-Za-z]\w*)('+)$/.exec(s.slice(0, i).replace(/\s+/g, ""));
+      if (i < 0 || !m) throw new Error(`Write the equation as x'' = … or y' = …, not "${s}"`);
+      return { u: m[1], n: m[2].length, rhs: s.slice(i + 1) };
+    });
+    if (!eqs.length) throw new Error(`ode needs an equation in quotes, e.g. ode("x'' = -x", 1, 0)`);
+    const sc = { ...scope };
+    // u' on the right-hand side becomes the variable u__v (mathjs names can't contain ')
+    const prep = (rhs, names) => {
+      let s = rhs;
+      for (const u of names) s = s.replace(new RegExp(`\\b${u}'(?!')`, "g"), `${u}__v`);
+      if (/'/.test(s)) throw new Error("Only first derivatives may appear on the right-hand side");
+      return math.compile(splitSymbols(s, new Set(Object.keys(scope))));
+    };
+    const ev = (c) => toNum(c.evaluate(sc));
+    if (eqs.length === 1) {
+      const { u, n, rhs } = eqs[0];
+      if (n > 2) throw new Error("Only first and second order equations");
+      const t = u === "y" ? "x" : "t";
+      if (nums.length < n) throw new Error(n === 2 ? `Give ${u}(0) and ${u}'(0): ode("${u}'' = …", ${u}0, v0)` : `Give the start value: ode("${u}' = …", ${u}0)`);
+      const c = prep(rhs, [u]);
+      const f = (tv, s) => {
+        sc[t] = tv; sc[u] = s[0];
+        if (n === 2) sc[`${u}__v`] = s[1];
+        return n === 2 ? [s[1], ev(c)] : [ev(c)];
+      };
+      r.ode = { f, y0: nums.slice(0, n), t0: nums[n] ?? 0, n, phase: phase && n === 2, T: nums[n + 1] };
+    } else {
+      if (eqs.length > 2 || eqs.some((e) => e.n !== 1)) throw new Error("A system needs two first-order equations");
+      if (nums.length < 2) throw new Error(`Give both start values: ode("${eqs[0].u}' = …", "${eqs[1].u}' = …", ${eqs[0].u}0, ${eqs[1].u}0, T)`);
+      const names = eqs.map((e) => e.u);
+      const cs = eqs.map((e) => prep(e.rhs, names));
+      const f = (tv, s) => { sc.t = tv; sc[names[0]] = s[0]; sc[names[1]] = s[1]; return cs.map(ev); };
+      r.ode = { f, y0: nums.slice(0, 2), t0: 0, n: 2, phase: true, T: nums[2] ?? 20 };
+    }
+    // check that it can be evaluated at the start
+    const k = r.ode.f(r.ode.t0, r.ode.y0);
+    if (!k.every(isNum)) throw new Error("The right-hand side cannot be computed at the start");
+  }
+  // Runge–Kutta 4 from t0 to t1 in m steps; returns [[t, state], ...]
+  function rk4(f, t0, y0, t1, m) {
+    const h = (t1 - t0) / m, out = [[t0, y0]];
+    let t = t0, y = y0;
+    for (let i = 0; i < m; i++) {
+      const k1 = f(t, y);
+      const k2 = f(t + h / 2, y.map((v, j) => v + (h / 2) * k1[j]));
+      const k3 = f(t + h / 2, y.map((v, j) => v + (h / 2) * k2[j]));
+      const k4 = f(t + h, y.map((v, j) => v + h * k3[j]));
+      y = y.map((v, j) => v + (h / 6) * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j]));
+      t += h;
+      if (!y.every((v) => isNum(v) && Math.abs(v) < 1e8)) break;
+      out.push([t, y]);
+    }
+    return out;
+  }
+  // Points of an ODE row in graph coordinates for the current view.
+  function odePoints(r, v) {
+    const o = r.ode;
+    if (o.phase) {
+      const T = o.T ?? 20;
+      return rk4(o.f, o.t0, o.y0, o.t0 + T, 3000).map(([, s]) => [s[0], s[1]]);
+    }
+    const span = v.x_max - v.x_min;
+    const fwd = o.t0 < v.x_max ? rk4(o.f, o.t0, o.y0, v.x_max, Math.max(50, Math.round((1500 * (v.x_max - o.t0)) / span))) : [];
+    const back = o.t0 > v.x_min ? rk4(o.f, o.t0, o.y0, v.x_min, Math.max(50, Math.round((1500 * (o.t0 - v.x_min)) / span))) : [];
+    return [...back.reverse(), ...fwd].map(([t, s]) => [t, s[0]]);
   }
 
   // ---------- LaTeX for the legend and the panel ----------
@@ -463,6 +543,14 @@
         if (r.fn === "riemann") return `\\text{Riemann sum } n=${a[3]}`;
         if (r.fn === "vector") return `\\vec{v}=${a.length > 1 ? `\\overrightarrow{${a[0]}${a[1]}}` : a[0]}`;
         if (r.fn === "segment") return `\\overline{${a[0]}${a[1]}}`;
+        if (r.fn === "ode") {
+          const eq = r.args.filter((x) => /^".*"$/.test(x) && x !== '"phase"').map((x) => {
+            const s = x.slice(1, -1), i = s.indexOf("=");
+            const rhs = T(s.slice(i + 1).replace(/\b([A-Za-z])'/g, "PRIME$1")).replace(/\\mathrm\{PRIME(\w)\}|PRIME(\w)/g, (_, a1, a2) => `${a1 ?? a2}'`);
+            return `${s.slice(0, i).trim()} = ${rhs}`;
+          });
+          return eq.join(",\\ ");
+        }
         return `\\text{Polygon } ${a.join(",")}`;
       }
       case "tuple": return `\\left(${r.parts.map(T).join(",\\ ")}\\right)${restr}`;
@@ -868,6 +956,15 @@
         content.appendChild(el("path", { d: `M${x2} ${y2}L${x2 - ux * hl - uy * hl * 0.5} ${y2 - uy * hl + ux * hl * 0.5}L${x2 - ux * hl + uy * hl * 0.5} ${y2 - uy * hl - ux * hl * 0.5}Z`, fill: col, stroke: col, "stroke-width": 1 }));
         break;
       }
+      case "ode": {
+        const pts = odePoints(r, v).map(([a, b]) => [px(a).toFixed(2), py(b).toFixed(2)]);
+        if (pts.length > 1) content.appendChild(el("path", { d: "M" + pts.map((p) => p.join(" ")).join("L"), stroke: col, "stroke-width": lw, fill: "none" }));
+        if (!r.ode.phase || r.ode.y0) {
+          const s = r.ode.phase ? r.ode.y0 : [r.ode.t0, r.ode.y0[0]];
+          content.appendChild(el("circle", { cx: px(s[0]), cy: py(s[1]), r: lw * 1.8, fill: col }));
+        }
+        break;
+      }
       case "segment":
         content.appendChild(el("path", { d: `M${px(r.pts[0][0])} ${py(r.pts[0][1])}L${px(r.pts[1][0])} ${py(r.pts[1][1])}`, stroke: col, "stroke-width": lw }));
         break;
@@ -904,6 +1001,7 @@
     const { rows, scope } = build(it);
     const ys = [];
     const xs = [];
+    const phaseXs = [], phaseYs = [];
     for (const r of rows) {
       if (r.error || r.e.hidden) continue;
       if (r.kind === "fn_x" || (r.kind === "define_fn" && r.params.length === 1)) {
@@ -917,10 +1015,22 @@
       }
       if (["point", "define_point"].includes(r.kind)) { xs.push(r.value[0]); ys.push(r.value[1]); }
       if (r.kind === "points") for (const p of r.value) { xs.push(p[0]); ys.push(p[1]); }
+      if (r.kind === "special" && r.fn === "ode") {
+        try {
+          for (const [a, b] of odePoints(r, v)) { if (r.ode.phase) { phaseXs.push(a); phaseYs.push(b); } else ys.push(b); }
+        } catch {}
+      }
     }
     if (xs.length) {
       const lo = Math.min(...xs, v.x_min), hi = Math.max(...xs, v.x_max);
       v.x_min = lo; v.x_max = hi;
+    }
+    if (phaseXs.length) {
+      // trajectories in a plane (phase space, systems): fit both axes to the curve
+      const lo = Math.min(...phaseXs, ...xs, 0), hi = Math.max(...phaseXs, ...xs, 0), pad = (hi - lo || 2) * 0.1;
+      v.x_min = lo - pad; v.x_max = hi + pad;
+      const ylo = Math.min(...phaseYs, ...(ys.length ? [v.y_min] : []), 0), yhi = Math.max(...phaseYs, ...(ys.length ? [v.y_max] : []), 0), ypad = (yhi - ylo || 2) * 0.1;
+      v.y_min = ylo - ypad; v.y_max = yhi + ypad;
     }
     if (ys.length) {
       ys.sort((a, b) => a - b);

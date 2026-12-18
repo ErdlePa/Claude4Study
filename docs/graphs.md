@@ -63,6 +63,19 @@ A coordinate system on the board holds a list of rows, one expression per row, m
 | `riemann(f, 0, 2, 6)` | 6 Riemann rectangles (`"mid"` by default) and their sum |
 | `riemann(f, 0, 2, 6, "left")` | left or `"right"` sums |
 
+## Differential equations
+
+Solved numerically (Runge–Kutta 4) and drawn through the start values; parameters can be sliders.
+
+| Row | Meaning |
+|---|---|
+| `ode("x'' = -w^2 x - 2 d x'", 1, 0)` | second order: x(t) with x(0) = 1, x'(0) = 0, over the visible t range (forwards and backwards) |
+| `ode("y' = x - y", 2, 1)` | first order through y(1) = 2 (unknown `y` runs over x, any other name over t) |
+| `ode("x'' = -sin(x)", 2, 0, "phase")` | phase portrait: x' against x, t from 0 to 20 (a further number sets the end time) |
+| `ode("x' = a x - b x y", "y' = b x y - c y", 2, 1, 30)` | a system of two first-order equations: the trajectory (x(t), y(t)) for t from 0 to 30 |
+
+The right-hand side may use the unknown, its first derivative (`x'`), the independent variable (`t` or `x`) and any defined variables. Phase portraits and systems fit both axes to the curve.
+
 ## Fields
 
 | Row | Meaning |

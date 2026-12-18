@@ -11,6 +11,9 @@
 //   [red] ...                      colour for that block (before any of the above)
 //   | a | b |                      table (consecutive lines; a |---| line is skipped)
 //   graph: y = x^2; a = 1 | x 0..3 | y -1..9 | xl t in s | yl x in m | eq | pi | panel | title T | w 500 | h 350
+//   diagram: incline | angle 30 | forces gravity normal friction | label.gravity $m\vec g$ | scale 0.8
+//   diagram: circuit | elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch | current I
+//   diagram: lens | f 3 | g 5 | G 1.5        (or diagram: KIND {json parameters})
 //   ---                            start a new column to the right
 import { evaluate } from "mathjs";
 
@@ -23,6 +26,7 @@ const STYLE = {
   note: { size: 22, color: "gray", gap: 18 },
   table: { size: 24, gap: 36 },
   graph: { gap: 40 },
+  diagram: { gap: 40 },
 };
 
 const num = (s) => {
@@ -55,11 +59,46 @@ function graphInput(spec) {
   return { input, panel };
 }
 
+// Circuit elements in short form: "battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch"
+function elementsOf(spec) {
+  const tex = (l) => (l.includes("$") ? l : `$${l}$`);
+  const one = (tok) => {
+    const [type, label] = tok.split(":");
+    return label ? { type, label: tex(label) } : { type };
+  };
+  const out = [];
+  const re = /\(([^)]*)\)|(\S+)/g;
+  let m;
+  while ((m = re.exec(spec))) out.push(m[1] !== undefined ? { parallel: m[1].trim().split(/\s+/).map(one) } : one(m[2]));
+  return out;
+}
+
+function diagramInput(spec) {
+  const t = spec.trim();
+  const kind = /^\w+/.exec(t)?.[0];
+  if (!kind) throw new Error("give a kind, e.g. diagram: incline | angle 30");
+  const rest = t.slice(kind.length).trim();
+  const input = { kind };
+  if (rest.startsWith("{")) return Object.assign(input, JSON.parse(rest));
+  for (const o of rest.split("|").map((x) => x.trim()).filter(Boolean)) {
+    const [k, ...vs] = o.split(/\s+/);
+    const v = vs.join(" ");
+    if (k.startsWith("label.")) (input.labels ??= {})[k.slice(6)] = v;
+    else if (k === "forces") input.forces = vs.flatMap((x) => x.split(",")).filter(Boolean);
+    else if (k === "elements") input.elements = elementsOf(v);
+    else if (v === "true" || v === "false" || v === "") input[k] = v !== "false";
+    else if (/^[-+]?[\d.]+(e-?\d+)?$/.test(v)) input[k] = Number(v);
+    else input[k] = v;
+  }
+  return input;
+}
+
 const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
 
 // Rough size of a block in world units, to reserve room for the whole answer.
 function estimate(b, input) {
   if (b.kind === "graph") return { w: input.width ?? 640, h: input.height ?? 440 };
+  if (b.kind === "diagram") return { w: 520 * (input.scale ?? 1), h: 380 * (input.scale ?? 1) };
   const size = input.size ?? 28;
   if (b.kind === "table") {
     const cols = Math.max(...b.rows.map((r) => r.length));
@@ -91,6 +130,7 @@ export function mdToActions(md) {
     else if (t.startsWith("! ")) push({ kind: "result", text: t.slice(2) });
     else if (t.startsWith("> ")) push({ kind: "note", text: t.slice(2) });
     else if (/^graph\s*:/i.test(t)) push({ kind: "graph", spec: t.replace(/^graph\s*:/i, "") });
+    else if (/^diagram\s*:/i.test(t)) push({ kind: "diagram", spec: t.replace(/^diagram\s*:/i, "") });
     else if (t.startsWith("$$")) {
       let tex = t;
       while (!(tex.length > 2 && tex.endsWith("$$")) && i + 1 < lines.length) tex += "\n" + lines[++i].trim();
@@ -105,7 +145,7 @@ export function mdToActions(md) {
     } else {
       // plain text: join with the following plain lines
       let text = t;
-      while (i + 1 < lines.length && lines[i + 1].trim() && !/^\s*(#|!|>|\||\$\$|-{3,}|\[[#\w]+\]|graph\s*:)/i.test(lines[i + 1])) text += "\n" + lines[++i].trim();
+      while (i + 1 < lines.length && lines[i + 1].trim() && !/^\s*(#|!|>|\||\$\$|-{3,}|\[[#\w]+\]|graph\s*:|diagram\s*:)/i.test(lines[i + 1])) text += "\n" + lines[++i].trim();
       push({ kind: "text", text });
     }
   }
@@ -128,6 +168,14 @@ export function mdToActions(md) {
         if (g.panel) b.panel = true;
       } catch (e) {
         warnings.push(`graph: ${e.message}`);
+        return;
+      }
+    } else if (b.kind === "diagram") {
+      tool = "diagram";
+      try {
+        Object.assign(input, diagramInput(b.spec));
+      } catch (e) {
+        warnings.push(`diagram: ${e.message}`);
         return;
       }
     } else if (b.kind === "table") {

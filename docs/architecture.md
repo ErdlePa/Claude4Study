@@ -21,7 +21,8 @@ Claude Code ──▶ tools/mcp-server.mjs ─┐
 | `src/preload.js` | the small API the window may use (`window.api`) |
 | `src/renderer/index.html`, `styles.css` | the window: toolbar, board, board list |
 | `src/renderer/board.js` | the infinite canvas: camera, items, rendering, the user's tools, selection, undo, the summary for Claude |
-| `src/renderer/graph.js` | coordinate systems: parsing, evaluating and drawing rows |
+| `src/renderer/graph.js` | coordinate systems: parsing, evaluating and drawing rows (incl. the ODE solver) |
+| `src/renderer/diagrams.js` | physics diagrams (inclined plane, pendulum, spring, circuit, lens, …) |
 | `src/renderer/graph-ui.js` | the expression panel of a selected coordinate system |
 | `src/renderer/richtext.js` | text with `$…$` / `$$…$$` to HTML with KaTeX |
 | `src/renderer/app.js` | wires everything together and runs Claude's actions |
@@ -54,6 +55,7 @@ A board is `{cam, seq, items}`. Each item has an `id` (`u…` for the user's, `c
 | `path` | `points`, `color`, `width`, `closed`, `smooth` |
 | `graph` | `x`, `y`, `width`, `height`, `view {x_min, x_max, y_min, y_max}`, `exprs [{text, color, hidden, label, slider}]`, settings |
 | `pin` | `x`, `y`, `n`, `r`, `color` |
+| `diagram` | `x`, `y`, `kind`, `scale`, `color`, `params` (the kind's parameters) |
 | `plot` | older function plots, kept so old boards still render |
 
 ## Data folder

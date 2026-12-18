@@ -45,9 +45,29 @@ The fastest way to write an answer: one line per item, converted into actions by
 | `[red] …` | that line in another colour |
 | `\| a \| b \|` lines | a table (a `\|---\|` line is skipped) |
 | `graph: y = x^2; a = 1 \| x 0..3 \| y -1..9 \| xl t in s \| yl x in m \| eq \| pi \| panel \| title T \| w 500 \| h 350` | a coordinate system; rows separated by `;` ([graphs.md](graphs.md)); `panel` opens the sliders |
+| `diagram: incline \| angle 30 \| forces gravity normal friction \| label.gravity $m\vec g$` | a physics diagram (see below); `diagram: KIND {json}` also works |
+| `diagram: circuit \| elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch \| current I` | a circuit; `type:label`, `( … )` = parallel branches |
 | `---` | start a new column to the right of the previous one |
 
 The first item reserves free space for the whole (estimated) answer, and a final `show` with `if_needed` moves the view only if the answer doesn't fit. The MCP tool returns a short result: the group, each item's `id` and `bbox`, and only problems (`latex_error`, `overlaps`, graph row errors and computed values).
+
+## Physics diagrams (`diagram`)
+
+Ready-made, correctly drawn sketches with LaTeX labels ([`src/renderer/diagrams.js`](../src/renderer/diagrams.js)). Each label can be replaced through `labels: {key: "$…$"}`.
+
+| Kind | Parameters (defaults) | Label keys |
+|---|---|---|
+| `incline` | `angle` (30), `forces` ⊂ gravity, normal, components, friction, applied (gravity, normal, components) | gravity, normal, parallel, perpendicular, friction, applied, angle, angle2, mass |
+| `block` | `forces`: presets gravity, normal, friction, applied, tension, or `{dir: up\|down\|left\|right\|degrees, length, label, color, from: "center"}`; `ground` (true) | mass, and the preset names |
+| `pendulum` | `angle` (30), `forces` ⊂ gravity, tension, components; `swing` (true) | gravity, tension, restoring, radial, angle, length, mass |
+| `spring` | `orientation` horizontal\|vertical, `stretch` (0.3, negative = compressed), `forces` ⊂ spring, gravity; `coils` | k, mass, rest, x, spring, gravity |
+| `pulley` | `forces` ⊂ gravity, tension, acceleration; `h1`, `h2` | m1, m2, g1, g2, tension, a |
+| `projectile` | `angle` (45), `v0` (10), `g` (9.81), `components`, `apex_velocity` → returns range, max height, flight time | v0, v0x, v0y, angle, h, range, v_apex |
+| `circular` | `angle` (40), `forces` ⊂ velocity, centripetal; `omega` | r, v, F, omega |
+| `circuit` | `elements`: a loop, the first on the left side; types battery, source, ac, resistor, capacitor, inductor, lamp, switch (`closed`), ammeter, voltmeter, diode, wire; each may have `label` and `voltage`; `{parallel: [...]}` for branches; `current` | (per element) |
+| `lens` | `f` (3, negative = diverging), `g` (5), `G` (1.5) → returns image distance b, height B, magnification | G, B, g, b, F, F' |
+
+Diagrams can be moved, resized (handle or `edit_item` with `scale`) and changed (`edit_item` with `params`).
 
 ## Animations don't block
 
@@ -102,6 +122,7 @@ Colours: `white`, `yellow`, `orange`, `red`, `pink`, `purple`, `blue`, `cyan`, `
 | `write` | `text` (`$…$` and `$$…$$` LaTeX, `\n` line breaks), position, `size` (default 28), `color`, `max_width` (default 900) | `id`, `bbox` (+ `latex_error`, `overlaps`) |
 | `table` | `rows` (array of arrays of cells; `$math$` allowed), position, `size` (24), `color`, `header` (first row bold, default true) | `id`, `bbox` |
 | `draw_shape` | `kind` (`line`, `arrow`, `double_arrow`, `rect`, `ellipse`), `x1 y1 x2 y2`, `color`, `stroke_width`, `fill`, `dashed`, `label`, `label_size` | `id`, `bbox` |
+| `diagram` | `kind` (`incline`, `block`, `pendulum`, `spring`, `pulley`, `projectile`, `circular`, `circuit`, `lens`), position, `scale`, `color`, `labels` (override any label), and the kind's parameters (see below) | `id`, `bbox`, computed `values` (projectile, lens) |
 | `draw_path` | `points` `[[x, y], …]`, `color`, `stroke_width`, `closed`, `smooth` | `id`, `bbox` |
 | `graph` | `expressions` (rows, see [graphs.md](graphs.md)), position, `width` (640), `height` (440), the settings from graphs.md | `id`, `bbox`, and for each row its `kind`, `value` and `error` |
 | `graph_update` | `id`, `add`, `set` (`[{index, text, color, hidden, label, slider}]`), `remove` (indexes), view and settings fields, `fit`, `open_panel`, `animate` (`{variable, from, to, duration_ms}`) | as for `graph` |

@@ -325,7 +325,7 @@
     remeasureText() {
       this.measureCache.clear();
       for (const it of this.items.values()) {
-        if (!["text", "plot", "graph", "table"].includes(it.type) && !(it.type === "shape" && it.label)) continue;
+        if (!["text", "plot", "graph", "table", "diagram"].includes(it.type) && !(it.type === "shape" && it.label)) continue;
         if (it.type === "text" || it.type === "table") {
           const { w, h } = this.#measure(it);
           if (w === it.w && h === it.h) continue;
@@ -412,6 +412,12 @@
       return { ...out };
     }
     measureText(it) { return this.#measure({ type: "text", ...it }); }
+    // Size of an item that is not on the board yet (renders a copy off-board).
+    sizeOf(it) {
+      const copy = structuredClone({ x: 0, y: 0, ...it });
+      this.#render(copy);
+      return { w: copy.bbox.w, h: copy.bbox.h };
+    }
 
     #textNode(it) {
       if (!it.w) Object.assign(it, this.#measure(it));
@@ -515,6 +521,23 @@
         }
         case "plot":
           return this.#plotNode(it);
+        case "diagram": {
+          // the outer group stays free for the move transform while dragging
+          const outer = el("g");
+          try {
+            outer.appendChild(Diagrams.render(it, {
+              text: (t) => ({ node: this.#textNode(t), w: t.w, h: t.h }),
+              measure: (t) => this.#measure(t),
+              color,
+            }));
+          } catch (e) {
+            console.error("diagram render", e);
+            it.bbox = { x: it.x, y: it.y, w: 200, h: 120 };
+            outer.appendChild(el("rect", { x: it.x, y: it.y, width: 200, height: 120, fill: "none", stroke: "#ef5b5b" }));
+            it.error = String(e?.message ?? e);
+          }
+          return outer;
+        }
       }
       return el("g");
     }
@@ -763,6 +786,7 @@
           if (it.title) e.title = it.title;
         }
         if (it.type === "pin") e.n = it.n;
+        if (it.type === "diagram") e.kind = it.kind;
         if (it.group) e.group = it.group;
         if (this.selection.has(it.id)) e.selected = true;
         if (it.by === "user" && this.userChangedSinceTurn.has(it.id)) e.new = true;
@@ -836,7 +860,7 @@
       if (!single) return;
       const b = single.bbox;
       const [sx, sy] = this.worldToScreen(b.x, b.y);
-      if (["graph", "text", "table"].includes(single.type)) {
+      if (["graph", "text", "table", "diagram"].includes(single.type)) {
         const h = document.createElement("div");
         h.className = "sel-handle resize";
         h.title = "Resize";
@@ -878,6 +902,8 @@
             const sxs = o.width / (o.view.x_max - o.view.x_min), sys = o.height / (o.view.y_max - o.view.y_min);
             it.view = { ...o.view, x_max: o.view.x_min + it.width / sxs, y_min: o.view.y_max - it.height / sys };
           }
+        } else if (it.type === "diagram") {
+          it.scale = +Math.max(0.3, Math.min(4, (o.scale ?? 1) * ((o.bbox.w + dx) / o.bbox.w))).toFixed(3);
         } else {
           const f = Math.max(0.2, (o.bbox.w + dx) / o.bbox.w);
           it.size = Math.max(8, Math.round(o.size * f));
