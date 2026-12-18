@@ -62,7 +62,7 @@ A board is `{cam, seq, items}`. Each item has an `id` (`u…` for the user's, `c
 | `pin` | `x`, `y`, `n`, `r`, `color` |
 | `diagram` | `x`, `y`, `kind`, `scale`, `color`, `params` (the kind's parameters, numbers or expressions), `link` (id of a graph whose sliders drive it), `exprs` (its own slider rows, as in a graph, when not linked) |
 
-Any item may also carry `step` and `pending` (drawn with `step: n`, hidden until revealed with the Weiter button, N or `reveal`; ◀ / B hides the last shown step again, 🎥 lets the camera follow each step, and ✓ Fertig (once all are shown) drops `step`, so the controls disappear). The student's strokes carry `tx` (the id of the stroke that holds the transcription of their cluster) and, on that stroke, `transcript` (what Claude read there, tool `handwriting`).
+Any item may also carry `step` and `pending` (drawn with `step: n`, hidden until revealed with the Weiter button, N or `reveal`; ◀ / Shift+N hides the last shown step again, 🎥 lets the camera follow each step, and ✓ Fertig (once all are shown) drops `step`, so the controls disappear). The student's strokes carry `tx` (the id of the stroke that holds the transcription of their cluster) and, on that stroke, `transcript` (what Claude read there, tool `handwriting`).
 | `plot` | older function plots, kept so old boards still render |
 
 ## Data folder

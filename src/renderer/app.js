@@ -640,7 +640,7 @@
   revealBar.id = "reveal-bar";
   revealBar.className = "hidden";
   const rbtn = (cls, title, onclick) => { const b = document.createElement("button"); b.className = cls; b.title = title; b.onclick = onclick; revealBar.appendChild(b); return b; };
-  const backBtn = rbtn("rv-back", "Einen Schritt zurück (B)", () => reveal("back"));
+  const backBtn = rbtn("rv-back", "Einen Schritt zurück (Shift+N)", () => reveal("back"));
   const nextBtn = rbtn("rv-next", "Nächster Schritt (N)", () => reveal("next"));
   const doneBtn = rbtn("rv-done", "Fertig: Weiter/Zurück ausblenden", () => reveal("done"));
   const camBtn = rbtn("rv-cam", "Kamera fährt mit", () => {
@@ -731,10 +731,13 @@
   window.addEventListener("keydown", (e) => {
     if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey || revealBar.classList.contains("hidden")) return;
     const k = e.key.toLowerCase();
-    if (k === "n" && !nextBtn.classList.contains("hidden")) { e.preventDefault(); reveal("next"); }
-    else if (k === "b" && !backBtn.disabled) { e.preventDefault(); reveal("back"); }
+    // N: next step, Shift+N: back (B is already the table tool)
+    if (k !== "n") return;
+    if (e.shiftKey) { if (!backBtn.disabled) { e.preventDefault(); reveal("back"); } }
+    else if (!nextBtn.classList.contains("hidden")) { e.preventDefault(); reveal("next"); }
   });
   board.onLoaded = syncReveal;
+  syncReveal(); // the first board was loaded before this existed
 
   // ---------------- copy items or whole answers ----------------
   function copyItems(input, action) {

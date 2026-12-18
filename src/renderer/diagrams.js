@@ -1021,6 +1021,12 @@
       info.set(it, { texts: [], values, error: msg });
       throw new Error(msg);
     }
+    // Non-finite points (a zero-length line, a point without x, an infinite range) would make the box NaN.
+    if (S.pts.some((q) => !Number.isFinite(q[0]) || !Number.isFinite(q[1]))) {
+      const msg = `cannot draw ${it.kind} with these parameters (a coordinate is missing or not finite)`;
+      info.set(it, { texts: [], values, error: msg });
+      throw new Error(msg);
+    }
     const xs = S.pts.map((q) => q[0]), ys = S.pts.map((q) => q[1]);
     const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
     const pad = 6;
