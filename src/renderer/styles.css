@@ -55,7 +55,7 @@ body.capturing .floating, body.capturing #text-editor-layer { visibility: hidden
 
 /* tools */
 #board.tool-select { cursor: default; }
-#board.tool-graph, #board.tool-shape, #board.tool-pin, #board.tool-table { cursor: crosshair; }
+#board.tool-graph, #board.tool-graph3d, #board.tool-shape, #board.tool-pin, #board.tool-table { cursor: crosshair; }
 #shape-kind { background: #2c2f36; color: inherit; border: 1px solid #3a3e46; border-radius: 6px; padding: 4px; font: inherit; }
 .marquee { fill: rgba(90,169,245,.08); stroke: #5aa9f5; stroke-dasharray: 6 4; }
 .new-graph-preview { fill: rgba(32,35,41,.6); stroke: #c96442; stroke-dasharray: 8 5; }

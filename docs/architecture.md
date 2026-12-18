@@ -3,7 +3,8 @@
 Claude4Study is a small [Electron](https://www.electronjs.org) app without a build step: the main process is CommonJS Node code, and the window runs plain browser scripts. Its only runtime libraries are [KaTeX](https://katex.org) for LaTeX and [mathjs](https://mathjs.org) for evaluating expressions.
 
 ```
-Claude Code ──▶ tools/board.mjs ──HTTP 127.0.0.1──▶ src/main/control.js
+Claude Code ──▶ tools/mcp-server.mjs ─┐
+            └─▶ tools/board.mjs ──────┴─HTTP 127.0.0.1──▶ src/main/control.js
                                                         │ IPC
                                                         ▼
                                    src/renderer (board, graphs, toolbar)
@@ -20,11 +21,18 @@ Claude Code ──▶ tools/board.mjs ──HTTP 127.0.0.1──▶ src/main/con
 | `src/preload.js` | the small API the window may use (`window.api`) |
 | `src/renderer/index.html`, `styles.css` | the window: toolbar, board, board list |
 | `src/renderer/board.js` | the infinite canvas: camera, items, rendering, the user's tools, selection, undo, the summary for Claude |
-| `src/renderer/graph.js` | coordinate systems: parsing, evaluating and drawing rows |
+| `src/renderer/graph.js` | coordinate systems: parsing, evaluating and drawing rows (incl. the ODE solver) |
+| `src/renderer/graph3d.js` | 3D coordinate systems (`dim: 3`): projection, surfaces, marching tetrahedra, curves |
+| `src/renderer/diagrams.js` | physics diagrams (inclined plane, pendulum, spring, circuit, lens, …) |
 | `src/renderer/graph-ui.js` | the expression panel of a selected coordinate system |
 | `src/renderer/richtext.js` | text with `$…$` / `$$…$$` to HTML with KaTeX |
 | `src/renderer/app.js` | wires everything together and runs Claude's actions |
-| `tools/board.mjs` | the command line for Claude Code |
+| `tools/client.mjs` | HTTP client for the control server, shared by the two below |
+| `tools/mcp-server.mjs` | MCP server (stdio, JSON-RPC) exposing the board tools to Claude Code |
+| `tools/prompt-hook.mjs` | Claude Code `UserPromptSubmit` hook: adds the brief board state to each message |
+| `tools/board.mjs` | the command line |
+| `.mcp.json`, `.claude/settings.json` | registers the MCP server for Claude Code, allows its tools and sets up the prompt hook |
+| `.claude/skills/whiteboard/SKILL.md` | the skill with the fast workflow and recipes |
 | `tools/calc.mjs` | the calculator behind `board.mjs calc` |
 
 ## How an action flows
@@ -37,7 +45,7 @@ Claude Code ──▶ tools/board.mjs ──HTTP 127.0.0.1──▶ src/main/con
 
 ## Items
 
-A board is `{cam, seq, items}`. Each item has an `id` (`u…` for the user's, `c…` for Claude's), `by` (`"user"` or `"claude"`), a `type`, and its own fields. The renderer computes its `bbox` when drawing it.
+A board is `{cam, seq, items}`. Each item has an `id` (`u…` for the user's, `c…` for Claude's), `by` (`"user"` or `"claude"`), a `type`, and its own fields. Claude's items also carry `group` (`g…`): the answer (one call of the control interface) they belong to, so it can be erased, moved or undone as a whole. `seq` holds the counters for `u`, `c` and `g`. The renderer computes its `bbox` when drawing it.
 
 | type | fields |
 |---|---|
@@ -48,6 +56,7 @@ A board is `{cam, seq, items}`. Each item has an `id` (`u…` for the user's, `c
 | `path` | `points`, `color`, `width`, `closed`, `smooth` |
 | `graph` | `x`, `y`, `width`, `height`, `view {x_min, x_max, y_min, y_max}`, `exprs [{text, color, hidden, label, slider}]`, settings |
 | `pin` | `x`, `y`, `n`, `r`, `color` |
+| `diagram` | `x`, `y`, `kind`, `scale`, `color`, `params` (the kind's parameters, numbers or expressions), `link` (id of a graph whose sliders drive it) |
 | `plot` | older function plots, kept so old boards still render |
 
 ## Data folder
@@ -69,4 +78,4 @@ npm start
 
 There is no build step and no hot reload: restart the app after changing a file. Errors and warnings from the window are printed in the terminal that runs `npm start`. Most changes can be checked by drawing through `tools/board.mjs` and looking at `node tools/board.mjs shot --ui`.
 
-To add a drawing tool for Claude: add its schema to `TOOLS` in `src/main/tools.js`, handle it in `runAction` in `src/renderer/app.js`, and document it in `docs/claude-interface.md` and `CLAUDE.md`. To add a new kind of graph row: classify it in `classify()` in `src/renderer/graph.js`, compile it in `compileRow()`, and draw it in `render()`.
+To add a drawing tool for Claude: add its schema to `TOOLS` in `src/main/tools.js` (the MCP server picks it up automatically), handle it in `runAction` in `src/renderer/app.js`, and document it in `docs/claude-interface.md` and, if useful, as a recipe in the whiteboard skill. To add a new kind of graph row: classify it in `classify()` in `src/renderer/graph.js`, compile it in `compileRow()`, and draw it in `render()`.

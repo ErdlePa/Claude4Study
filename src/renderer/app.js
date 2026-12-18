@@ -164,6 +164,7 @@
   document.querySelectorAll("#toolbar .tool").forEach((b) => (b.onclick = () => selectTool(b.dataset.tool)));
   $("width").oninput = (e) => (board.penWidth = +e.target.value);
   $("undo").onclick = () => board.undo();
+  $("undo-claude").onclick = () => undoClaudeAnswer();
   $("fit").onclick = () => board.fitAll();
   $("new-board").onclick = async () => { await saveThumbnail(); await window.api.newBoard(); };
 
@@ -171,11 +172,13 @@
     if (isTyping(e)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); board.undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") { e.preventDefault(); openBrowser(); return; }
+    if (e.altKey && !e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); undoClaudeAnswer(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === "p") selectTool("pen");
     else if (k === "v") selectTool("select");
     else if (k === "g") selectTool("graph");
+    else if (k === "d") selectTool("graph3d");
     else if (k === "l") selectTool("shape");
     else if (k === "b") selectTool("table");
     else if (k === "q") selectTool("pin");
@@ -225,22 +228,118 @@
 
   const bboxOut = (b) => [Math.round(b.x), Math.round(b.y), Math.round(b.w), Math.round(b.h)];
 
+  // ---------------- answers as groups ----------------
+  // Every call of Claude's (one board_do) is a group "g<n>": the items it drew get
+  // item.group, and the state of items it changed is kept, so the whole answer can
+  // be taken back with one click (↶C, Alt+Z) and undone again with Ctrl+Z.
+  const groupLog = []; // [{ id, added: Set<id>, before: Map<id, copy> }]
+  let currentGroup = null;
+  function beginGroup() {
+    if (groupLog.length && !groupLog.at(-1).added.size && !groupLog.at(-1).before.size) groupLog.pop();
+    board.seq.g = (board.seq.g ?? 0) + 1;
+    currentGroup = `g${board.seq.g}`;
+    groupLog.push({ id: currentGroup, added: new Set(), before: new Map() });
+    if (groupLog.length > 50) groupLog.shift();
+    return currentGroup;
+  }
+  // Keep the state of an existing item before Claude changes it.
+  function remember(id) {
+    const g = groupLog.at(-1);
+    const it = board.items.get(id);
+    if (g?.id === currentGroup && it && !g.added.has(id) && !g.before.has(id)) g.before.set(id, structuredClone(it));
+  }
+  function undoClaudeAnswer({ stop = true } = {}) {
+    if (stop) interrupt(); // the button also stops what Claude is still drawing
+    while (groupLog.length && !groupLog.at(-1).added.size && !groupLog.at(-1).before.size) groupLog.pop();
+    let g = groupLog.pop();
+    if (!g) {
+      // After a restart: the newest group still on the board.
+      let max = 0;
+      for (const it of board.items.values()) max = Math.max(max, +(/^g(\d+)$/.exec(it.group ?? "")?.[1] ?? 0));
+      if (!max) return null;
+      const id = `g${max}`;
+      g = { id, added: new Set([...board.items.values()].filter((it) => it.group === id).map((it) => it.id)), before: new Map() };
+    }
+    const ids = [...new Set([...g.added, ...g.before.keys()])];
+    if (!ids.length) return null;
+    board.select([]);
+    board.pushSnapshot(ids);
+    board.removeItems([...g.added], { record: false });
+    board.restoreItems([...g.before.values()]);
+    currentGroup = null;
+    return g.id;
+  }
+
+  // ---------------- self-check of what Claude drew ----------------
+  const BLOCKS = ["text", "table", "graph", "diagram"];
+  const shrink = (b, d) => ({ x: b.x + d, y: b.y + d, w: Math.max(0, b.w - 2 * d), h: Math.max(0, b.h - 2 * d) });
+  const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  function selfCheck(it, res) {
+    const tex = it.type === "shape" ? it.label : it.type === "text" || it.type === "table" ? it.text
+      : it.type === "diagram" ? Diagrams.info.get(it)?.texts.join(" ") : null;
+    if (it.error) res.error = it.error;
+    const errs = tex ? latexErrors(tex) : [];
+    if (errs.length) res.latex_error = errs.join("; ");
+    if (BLOCKS.includes(it.type)) {
+      // Arrows and paths of Claude's are meant to point at things, so they don't count.
+      const b = shrink(it.bbox, 4);
+      const hits = [...board.items.values()]
+        .filter((o) => o.id !== it.id && !(o.by === "claude" && (o.type === "shape" || o.type === "path")) && meets(b, o.bbox))
+        .map((o) => o.id);
+      if (hits.length) res.overlaps = hits.slice(0, 8);
+    }
+    return res;
+  }
+
+  // Drawing animations and camera moves run in this queue, one after the other,
+  // while Claude's call returns at once: Claude can go on answering while the
+  // student watches the answer being written. Esc (or a new board) skips the rest.
+  let visualChain = Promise.resolve();
+  function queueVisual(run, skip) {
+    const my = epoch;
+    visualChain = visualChain.then(() => (my === epoch ? run() : skip?.())).catch((e) => console.error(e));
+    return visualChain;
+  }
+
   async function draw(item, action) {
     item.id = board.nextId("claude");
     item.by = "claude";
-    const done = board.addItem(item, { animate: !action?.fast && window.__mode !== "teach" });
-    board.ensureVisible(item.bbox);
-    await done;
-    return { id: item.id, bbox: bboxOut(item.bbox) };
+    if (currentGroup) {
+      item.group = currentGroup;
+      groupLog.at(-1)?.added.add(item.id);
+    }
+    board.addItem(item);
+    board.lastClaudeId = item.id;
+    if (!action?.fast && window.__mode !== "teach") {
+      board.els.get(item.id).style.visibility = "hidden";
+      const show = () => { const n = board.els.get(item.id); if (n) n.style.visibility = ""; return n; };
+      queueVisual(async () => {
+        if (!show()) return;
+        board.ensureVisible(item.bbox);
+        await board.animateItem(item.id);
+      }, show);
+    } else queueVisual(() => { board.ensureVisible(item.bbox); });
+    return selfCheck(item, { id: item.id, bbox: bboxOut(item.bbox) });
   }
 
   // x/y, or relative to another item: below / right_of / above / left_of (+ gap).
+  // Without x/y or an anchor, the item goes into free space in the user's view.
   function place(input, size) {
     const anchorId = input.below ?? input.right_of ?? input.above ?? input.left_of;
-    if (!anchorId) return { x: input.x, y: input.y };
-    const a = board.items.get(anchorId);
-    if (!a) throw new Error(`No item with id ${anchorId}`);
-    const gap = input.gap ?? 40, b = a.bbox;
+    if (!anchorId) {
+      if (Number.isFinite(input.x) && Number.isFinite(input.y)) return { x: input.x, y: input.y };
+      const s = size();
+      const r = input.reserve; // room for a whole answer that starts with this item
+      return board.findFreeSpot(Math.max(s.w, r?.w ?? 0), Math.max(s.h, r?.h ?? 0), input.gap ?? 40);
+    }
+    // An anchor can be one id or several (then their combined box, e.g. a whole column).
+    let b = null;
+    for (const id of [anchorId].flat()) {
+      const a = board.items.get(id);
+      if (!a) throw new Error(`No item with id ${id}`);
+      b = b ? union(b, a.bbox) : { ...a.bbox };
+    }
+    const gap = input.gap ?? 40;
     if (input.below) return { x: input.x ?? b.x, y: b.y + b.h + gap };
     if (input.right_of) return { x: b.x + b.w + gap, y: input.y ?? b.y };
     const s = size();
@@ -258,6 +357,13 @@
       return o;
     });
   }
+  // ids plus every item of the given groups
+  function withGroups(input) {
+    const gs = new Set(input.groups ?? []);
+    const ids = new Set(input.ids ?? []);
+    if (gs.size) for (const it of board.items.values()) if (gs.has(it.group)) ids.add(it.id);
+    return [...ids];
+  }
   function refreshPanel(id) {
     if (panel.id === id) panel.refresh();
   }
@@ -265,6 +371,12 @@
   async function runAction(action) {
     const { tool, input } = action;
     switch (tool) {
+      case "begin_group":
+        return { group: beginGroup() };
+      case "undo_answer": {
+        const undone = undoClaudeAnswer({ stop: false });
+        return undone ? { undone } : { error: "Nothing of yours to undo." };
+      }
       case "write": {
         const t = { type: "text", text: input.text, size: input.size ?? 28, color: color(input.color), maxWidth: input.max_width ?? 900 };
         Object.assign(t, place(input, () => board.measureText(t)));
@@ -289,8 +401,13 @@
           view: { x_min: input.x_min ?? -10, x_max: input.x_max ?? 10, y_min: input.y_min ?? -7, y_max: input.y_max ?? 7 },
           equal_axes: !!input.equal_axes,
         };
-        for (const k of ["x_label", "y_label", "x_pi", "x_step", "y_step", "title", "legend", "grid"]) if (input[k] !== undefined) g[k] = input[k];
-        if (input.y_min === undefined && input.y_max === undefined && !input.equal_axes) {
+        for (const k of ["x_label", "y_label", "z_label", "x_pi", "x_step", "y_step", "title", "legend", "grid", "azimuth", "elevation", "box"]) if (input[k] !== undefined) g[k] = input[k];
+        if (input.dim === 3) {
+          g.dim = 3;
+          const d = (k, def) => input[k] ?? def;
+          g.view = { x_min: d("x_min", -5), x_max: d("x_max", 5), y_min: d("y_min", -5), y_max: d("y_max", 5), z_min: d("z_min", -5), z_max: d("z_max", 5) };
+          if (input.z_min === undefined && input.z_max === undefined) GraphEngine.fitView(g);
+        } else if (input.y_min === undefined && input.y_max === undefined && !input.equal_axes) {
           GraphEngine.fitView(g);
           if (input.x_min !== undefined) g.view.x_min = input.x_min;
           if (input.x_max !== undefined) g.view.x_max = input.x_max;
@@ -301,6 +418,7 @@
       case "graph_update": {
         const it = board.items.get(input.id);
         if (it?.type !== "graph") return { error: `${input.id} is not a coordinate system` };
+        remember(it.id);
         let exprs = it.exprs.map((e) => ({ ...e }));
         for (const s of input.set ?? []) {
           if (!exprs[s.index]) continue;
@@ -312,9 +430,9 @@
         for (const e of input.add ?? []) exprs.push(toExpr(e));
         const patch = { exprs };
         const view = { ...it.view };
-        for (const k of ["x_min", "x_max", "y_min", "y_max"]) if (input[k] !== undefined) view[k] = input[k];
+        for (const k of ["x_min", "x_max", "y_min", "y_max", "z_min", "z_max"]) if (input[k] !== undefined) view[k] = input[k];
         patch.view = view;
-        for (const k of ["equal_axes", "x_label", "y_label", "title", "x_pi", "legend", "grid"]) if (input[k] !== undefined) patch[k] = input[k];
+        for (const k of ["equal_axes", "x_label", "y_label", "z_label", "title", "x_pi", "legend", "grid", "azimuth", "elevation", "box"]) if (input[k] !== undefined) patch[k] = input[k];
         board.updateItem(it.id, patch, { by: "claude" });
         if (input.fit) {
           const copy = structuredClone(it);
@@ -324,7 +442,21 @@
         if (input.open_panel) board.select([it.id]);
         refreshPanel(it.id);
         const an = input.animate;
-        if (an?.variable) {
+        if (an?.variable === "azimuth" || an?.variable === "elevation") {
+          // turn a 3D plot
+          const key = an.variable, from = an.from ?? it[key] ?? (key === "azimuth" ? 30 : 22), to = an.to ?? from + 360, dur = an.duration_ms ?? 5000;
+          const myEpoch = epoch;
+          queueVisual(() => new Promise((resolve) => {
+            const t0 = performance.now();
+            const step = (now) => {
+              if (myEpoch !== epoch) return resolve();
+              const t = Math.min(1, (now - t0) / dur);
+              board.updateItem(it.id, { [key]: from + (to - from) * t }, { by: "claude" });
+              if (t < 1) BoardUtil.frame(step); else resolve();
+            };
+            BoardUtil.frame(step);
+          }));
+        } else if (an?.variable) {
           const re = new RegExp(`^\\s*${an.variable}\\s*=`);
           let idx = it.exprs.findIndex((e) => re.test(e.text));
           if (idx < 0) {
@@ -333,8 +465,9 @@
           }
           const from = an.from ?? parseFloat(it.exprs[idx].text.split("=")[1]), to = an.to, dur = an.duration_ms ?? 3000;
           const myEpoch = epoch;
-          const t0 = performance.now();
-          await new Promise((resolve) => {
+          let t0;
+          queueVisual(() => new Promise((resolve) => {
+            t0 = performance.now();
             const step = (now) => {
               if (myEpoch !== epoch) return resolve();
               const t = Math.min(1, (now - t0) / dur);
@@ -344,14 +477,14 @@
               if (t < 1) BoardUtil.frame(step); else resolve();
             };
             BoardUtil.frame(step);
-          });
-          refreshPanel(it.id);
+          }).then(() => refreshPanel(it.id)));
         }
         return { id: it.id, bbox: bboxOut(it.bbox), view: it.view, expressions: graphResult(it) };
       }
       case "edit_item": {
         const it = board.items.get(input.id);
         if (!it) return { error: `No item with id ${input.id}` };
+        remember(it.id);
         const patch = {};
         if (input.text !== undefined) patch.text = input.text;
         if (input.rows) patch.text = rowsToTable(input.rows);
@@ -360,13 +493,32 @@
         if (input.max_width) patch.maxWidth = input.max_width;
         if (input.width) patch.width = input.width;
         if (input.height) patch.height = input.height;
+        if (input.scale) patch.scale = input.scale;
+        if (input.params && it.type === "diagram") patch.params = { ...it.params, ...input.params };
+        if (input.link !== undefined && it.type === "diagram") {
+          if (input.link && board.items.get(input.link)?.type !== "graph") return { error: `link: ${input.link} is not a coordinate system` };
+          patch.link = input.link || undefined;
+        }
         if (input.x !== undefined || input.y !== undefined) {
           const b = it.bbox;
           board.moveItems([it.id], (input.x ?? b.x) - b.x, (input.y ?? b.y) - b.y);
         }
         if (Object.keys(patch).length) board.updateItem(it.id, patch, { by: "claude" });
         refreshPanel(it.id);
-        return { id: it.id, bbox: bboxOut(it.bbox) };
+        return selfCheck(it, { id: it.id, bbox: bboxOut(it.bbox) });
+      }
+      case "diagram": {
+        if (!Diagrams.KINDS.includes(input.kind)) return { error: `Unknown diagram kind "${input.kind}" (${Diagrams.KINDS.join(", ")})` };
+        const { kind, scale, color: ink, link, x, y, below, right_of, above, left_of, gap, reserve, ...params } = input;
+        if (link && board.items.get(link)?.type !== "graph") return { error: `link: ${link} is not a coordinate system` };
+        const d = { type: "diagram", kind, scale: scale ?? 1, color: color(ink), params };
+        if (link) d.link = link;
+        Object.assign(d, place(input, () => board.sizeOf(d)));
+        const r = await draw(d, action);
+        const values = { ...Diagrams.info.get(d)?.values };
+        if (values.unresolved) { r.warning = `Could not compute ${values.unresolved.join(", ")} (unknown variables? link the diagram to a coordinate system with those sliders)`; delete values.unresolved; }
+        if (Object.keys(values).length) r.values = values;
+        return r;
       }
       case "draw_path":
         return draw({
@@ -384,19 +536,30 @@
         } else {
           rect = { x: input.x, y: input.y, w: input.width, h: input.height };
         }
-        await board.showRect(rect, input.padding ?? 80);
-        return { ok: true, view: bboxOut(board.viewRect()) };
+        if (input.if_needed) {
+          // Only if it doesn't fit in the view yet, and without zooming in.
+          queueVisual(() => {
+            if (performance.now() - board.lastUserInteraction < 2500) return;
+            const v = board.viewRect();
+            if (rect.x >= v.x && rect.y >= v.y && rect.x + rect.w <= v.x + v.w && rect.y + rect.h <= v.y + v.h) return;
+            return board.animateCamera(board.cameraFor(rect, input.padding ?? 60, board.cam.z), 700);
+          });
+        } else queueVisual(() => board.showRect(rect, input.padding ?? 80));
+        return { ok: true };
       }
       case "point": {
         const r = input.width && input.height
           ? { x: input.x, y: input.y, w: input.width, h: input.height }
           : { x: input.x - 20, y: input.y - 20, w: 40, h: 40 };
-        await board.ensureVisible(r);
-        board.laser(input);
-        await sleep(action.fast ? 100 : 350);
+        queueVisual(async () => {
+          await board.ensureVisible(r);
+          board.laser(input);
+          await sleep(action.fast ? 100 : 350);
+        });
         return { ok: true };
       }
       case "look": {
+        await visualChain;
         await board.showRect({ x: input.x, y: input.y, w: input.width, h: input.height }, 20, 600);
         await sleep(150);
         const image = await captureView();
@@ -406,14 +569,20 @@
         await saveThumbnail();
         return { ok: true };
       case "snapshot":
+        await visualChain;
         return { image: await captureView({ ui: !!input.ui }), info: { view: bboxOut(board.viewRect()) } };
       case "erase": {
-        const erased = board.removeItems(input.ids, { by: "claude" });
-        board.updateSelectionOverlay();
+        const ids = withGroups(input);
+        ids.forEach(remember);
+        const erased = board.removeItems(ids, { by: "claude" });
+        board.select([...board.selection].filter((id) => board.items.has(id)));
         return { erased };
       }
-      case "move_items":
-        return { moved: board.moveItems(input.ids, input.dx, input.dy) };
+      case "move_items": {
+        const ids = withGroups(input);
+        ids.forEach(remember);
+        return { moved: board.moveItems(ids, input.dx, input.dy) };
+      }
     }
     return { error: `Unknown tool ${tool}` };
   }

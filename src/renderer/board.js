@@ -291,6 +291,29 @@
       this.updateSelectionOverlay();
       return it;
     }
+    // Remember the current state of items (and which ones don't exist yet), so a
+    // change to several of them can be undone in one step.
+    pushSnapshot(ids) {
+      const items = ids.map((id) => this.items.get(id)).filter(Boolean).map((it) => structuredClone(it));
+      this.undoStack.push({ type: "snapshot", items, absent: ids.filter((id) => !this.items.has(id)) });
+    }
+    // Redraw the diagrams linked to a coordinate system, once all items are there.
+    refreshLinked() {
+      for (const d of this.items.values()) if (d.type === "diagram" && d.link && this.items.has(d.link)) this.#rerender(d);
+    }
+    // Put saved copies of items back (replacing the current version, or adding it again).
+    restoreItems(saved) {
+      for (const s of saved) {
+        const it = structuredClone(s);
+        if (this.items.has(it.id)) {
+          this.items.set(it.id, it);
+          this.#rerender(it);
+        } else this.addItem(it, { record: false });
+      }
+      this.refreshLinked();
+      this.onChange?.();
+      this.updateSelectionOverlay();
+    }
     // Remember the current state of items, so the next change to them can be undone.
     recordUpdate(ids) {
       const items = ids.map((id) => this.items.get(id)).filter(Boolean).map((it) => structuredClone(it));
@@ -303,11 +326,13 @@
       if (old) old.replaceWith(node);
       else this.world.appendChild(node);
       this.els.set(it.id, node);
+      // diagrams linked to this coordinate system follow its sliders
+      if (it.type === "graph") for (const d of this.items.values()) if (d.type === "diagram" && d.link === it.id) this.#rerender(d);
     }
     remeasureText() {
       this.measureCache.clear();
       for (const it of this.items.values()) {
-        if (!["text", "plot", "graph", "table"].includes(it.type) && !(it.type === "shape" && it.label)) continue;
+        if (!["text", "plot", "graph", "table", "diagram"].includes(it.type) && !(it.type === "shape" && it.label)) continue;
         if (it.type === "text" || it.type === "table") {
           const { w, h } = this.#measure(it);
           if (w === it.w && h === it.h) continue;
@@ -321,7 +346,11 @@
       const op = this.undoStack.pop();
       if (!op) return;
       if (op.type === "add") this.removeItems(op.items.map((i) => i.id), { record: false });
-      else if (op.type === "update") {
+      else if (op.type === "snapshot") {
+        this.removeItems(op.absent, { record: false });
+        this.restoreItems(op.items);
+        this.onSelectionChange?.([...this.selection]);
+      } else if (op.type === "update") {
         for (const saved of op.items) {
           this.items.set(saved.id, saved);
           this.#rerender(saved);
@@ -339,7 +368,7 @@
       this.items.clear();
       this.els.clear();
       this.undoStack = [];
-      this.seq = { u: 0, c: 0 };
+      this.seq = { u: 0, c: 0, g: 0 };
       this.cam = { x: -100, y: -100, z: 1 };
       this.applyCamera();
       this.onChange?.();
@@ -354,11 +383,14 @@
         this.clear();
         if (!data) return;
         for (const it of data.items ?? []) this.addItem(it, { record: false });
+        this.refreshLinked(); // diagrams may come before the graph whose sliders drive them
         // Continue numbering after the highest existing id, so new items never reuse an id.
-        const seq = { u: 0, c: 0, ...(data.seq ?? {}) };
-        for (const id of this.items.keys()) {
-          const m = /^([uc])(\d+)$/.exec(id);
+        const seq = { u: 0, c: 0, g: 0, ...(data.seq ?? {}) };
+        for (const it of this.items.values()) {
+          const m = /^([uc])(\d+)$/.exec(it.id);
           if (m) seq[m[1]] = Math.max(seq[m[1]], +m[2]);
+          const g = /^g(\d+)$/.exec(it.group ?? "");
+          if (g) seq.g = Math.max(seq.g, +g[1]);
         }
         this.seq = seq;
         if (data.cam) { this.cam = data.cam; this.applyCamera(); }
@@ -388,6 +420,12 @@
       return { ...out };
     }
     measureText(it) { return this.#measure({ type: "text", ...it }); }
+    // Size of an item that is not on the board yet (renders a copy off-board).
+    sizeOf(it) {
+      const copy = structuredClone({ x: 0, y: 0, ...it });
+      this.#render(copy);
+      return { w: copy.bbox.w, h: copy.bbox.h };
+    }
 
     #textNode(it) {
       if (!it.w) Object.assign(it, this.#measure(it));
@@ -491,6 +529,24 @@
         }
         case "plot":
           return this.#plotNode(it);
+        case "diagram": {
+          // the outer group stays free for the move transform while dragging
+          const outer = el("g");
+          try {
+            outer.appendChild(Diagrams.render(it, {
+              text: (t) => ({ node: this.#textNode(t), w: t.w, h: t.h }),
+              measure: (t) => this.#measure(t),
+              color,
+              vars: it.link ? GraphEngine.variables(this.items.get(it.link)) : null,
+            }));
+          } catch (e) {
+            console.error("diagram render", e);
+            it.bbox = { x: it.x, y: it.y, w: 200, h: 120 };
+            outer.appendChild(el("rect", { x: it.x, y: it.y, width: 200, height: 120, fill: "none", stroke: "#ef5b5b" }));
+            it.error = String(e?.message ?? e);
+          }
+          return outer;
+        }
       }
       return el("g");
     }
@@ -598,10 +654,15 @@
       return g;
     }
 
+    // Play the drawing animation of an item that is already on the board.
+    animateItem(id) {
+      const node = this.els.get(id), it = this.items.get(id);
+      return node && it ? this.#animateIn(node, it) : Promise.resolve();
+    }
     async #animateIn(node, it) {
       if (it.type === "text" || it.type === "table") {
         const div = node.firstChild;
-        const dur = Math.min(2200, 250 + it.text.length * 22);
+        const dur = Math.min(1100, 200 + it.text.length * 10);
         div.style.setProperty("--dur", `${dur}ms`);
         div.classList.add("reveal");
         await sleep(dur);
@@ -615,7 +676,7 @@
           let len = 0;
           try { len = p.getTotalLength(); } catch {}
           if (!len || len > 50000) continue;
-          const dur = Math.min(1400, 300 + len * 0.8);
+          const dur = Math.min(900, 250 + len * 0.5);
           maxDur = Math.max(maxDur, dur);
           p.animate([{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len }, { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 }], { duration: dur, easing: "ease-in-out" });
         }
@@ -630,7 +691,7 @@
         let len = 0;
         try { len = p.getTotalLength(); } catch {}
         if (!len) continue;
-        const dur = Math.min(1600, 200 + len * 1.2);
+        const dur = Math.min(900, 150 + len * 0.8);
         maxDur = Math.max(maxDur, dur);
         p.style.strokeDasharray = `${len} ${len}`;
         p.style.strokeDashoffset = `${len}`;
@@ -670,8 +731,30 @@
       });
     }
 
+    // A free spot of w×h world units, preferably in the user's view and close to
+    // what Claude drew last (below it, then to its right).
+    findFreeSpot(w, h, margin = 40) {
+      const v = this.viewRect();
+      const boxes = [...this.items.values()].map((i) => i.bbox);
+      const free = (x, y) => !boxes.some((b) => intersects({ x: x - margin, y: y - margin, w: w + 2 * margin, h: h + 2 * margin }, b));
+      const fits = (x, y) => x >= v.x && y >= v.y && x + w <= v.x + v.w && y + h <= v.y + v.h;
+      const last = this.lastClaudeId && this.items.get(this.lastClaudeId);
+      if (last && intersects(last.bbox, v)) {
+        const b = last.bbox;
+        for (const [x, y] of [[b.x, b.y + b.h + margin], [b.x + b.w + margin, b.y]]) if (free(x, y) && fits(x, y)) return { x, y };
+      }
+      const step = Math.max(30, Math.min(v.w, v.h) / 40);
+      for (let y = v.y + margin; y + h <= v.y + v.h - margin / 2; y += step)
+        for (let x = v.x + margin; x + w <= v.x + v.w - margin / 2; x += step) if (free(x, y)) return { x: r1(x), y: r1(y) };
+      const all = this.contentBounds();
+      if (!all) return { x: r1(v.x + margin), y: r1(v.y + margin) };
+      // Nothing free in view: next to everything, level with the view.
+      const y = Math.max(all.y, Math.min(v.y + margin, all.y + all.h));
+      for (let x = all.x + all.w + margin * 3; ; x += step * 4) if (free(x, y)) return { x: r1(x), y: r1(y) };
+    }
+
     // ---------------- summary for Claude ----------------
-    summarize() {
+    summarize({ brief = false } = {}) {
       const v = this.viewRect();
       const rb = (b) => [r1(b.x), r1(b.y), r1(b.w), r1(b.h)];
       const entries = [];
@@ -712,9 +795,23 @@
           if (it.title) e.title = it.title;
         }
         if (it.type === "pin") e.n = it.n;
+        if (it.type === "diagram") e.kind = it.kind;
+        if (it.group) e.group = it.group;
         if (this.selection.has(it.id)) e.selected = true;
         if (it.by === "user" && this.userChangedSinceTurn.has(it.id)) e.new = true;
         entries.push(e);
+      }
+      const all = this.contentBounds();
+      if (brief) {
+        // Only what matters for a quick answer: things in view, new or selected.
+        const inView = (e) => { const [x, y, w, h] = e.bbox; return intersects({ x, y, w, h }, v); };
+        const short = entries.filter((e) => e.new || e.selected || inView(e)).slice(-40).map((e) => {
+          const o = { ...e };
+          if (o.text?.length > 60) o.text = o.text.slice(0, 57) + "…";
+          if (o.expressions) o.expressions = o.expressions.map((x) => x.text + (x.error ? `  ⚠ ${x.error}` : ""));
+          return o;
+        });
+        return { view: rb(v), zoom: +this.cam.z.toFixed(3), free_spot_600x400: this.findFreeSpot(600, 400), item_count: entries.length, items_in_view: short };
       }
       // Keep the payload small: prefer things in view and newest items.
       let list = entries;
@@ -722,7 +819,6 @@
         const inView = (e) => { const [x, y, w, h] = e.bbox; return intersects({ x, y, w, h }, v); };
         list = [...entries.filter(inView), ...entries.filter((e) => !inView(e)).slice(-60)].slice(0, 150);
       }
-      const all = this.contentBounds();
       return {
         view: rb(v),
         zoom: +this.cam.z.toFixed(3),
@@ -773,7 +869,7 @@
       if (!single) return;
       const b = single.bbox;
       const [sx, sy] = this.worldToScreen(b.x, b.y);
-      if (["graph", "text", "table"].includes(single.type)) {
+      if (["graph", "text", "table", "diagram"].includes(single.type)) {
         const h = document.createElement("div");
         h.className = "sel-handle resize";
         h.title = "Resize";
@@ -815,6 +911,8 @@
             const sxs = o.width / (o.view.x_max - o.view.x_min), sys = o.height / (o.view.y_max - o.view.y_min);
             it.view = { ...o.view, x_max: o.view.x_min + it.width / sxs, y_min: o.view.y_max - it.height / sys };
           }
+        } else if (it.type === "diagram") {
+          it.scale = +Math.max(0.3, Math.min(4, (o.scale ?? 1) * ((o.bbox.w + dx) / o.bbox.w))).toFixed(3);
         } else {
           const f = Math.max(0.2, (o.bbox.w + dx) / o.bbox.w);
           it.size = Math.max(8, Math.round(o.size * f));
@@ -888,6 +986,13 @@
       return [v.x_min + ((wx - it.x) / it.width) * (v.x_max - v.x_min), v.y_max - ((wy - it.y) / it.height) * (v.y_max - v.y_min)];
     }
     zoomGraph(it, wx, wy, factor) {
+      if (it.dim === 3) {
+        it.zoom3 = Math.max(0.3, Math.min(5, (it.zoom3 ?? 1) / factor));
+        this.#scheduleRerender(it);
+        clearTimeout(this._graphSave);
+        this._graphSave = setTimeout(() => this.onChange?.(), 400);
+        return;
+      }
       const [gx, gy] = this.graphCoords(it, wx, wy);
       const v = it.view;
       it.view = {
@@ -960,7 +1065,7 @@
           mode = null;
           return;
         }
-        if (this.tool === "select" || this.tool === "graph") {
+        if (this.tool === "select" || this.tool === "graph" || this.tool === "graph3d") {
           const hit = this.hitTest(wx, wy);
           const z = this.cam.z;
           if (hit?.type === "graph" && this.selection.size === 1 && this.selection.has(hit.id)) {
@@ -973,7 +1078,7 @@
                 drag = { it: hit, pt };
                 mode = "gpoint";
               } else {
-                drag = { it: hit, x: e.clientX, y: e.clientY, view: { ...hit.view } };
+                drag = { it: hit, x: e.clientX, y: e.clientY, view: { ...hit.view }, az: hit.azimuth, el: hit.elevation };
                 mode = "gpan";
               }
               return;
@@ -989,7 +1094,7 @@
           if (!e.shiftKey) this.select([]);
           drag = { wx, wy, node: el("rect", { class: this.tool === "graph" ? "new-graph-preview" : "marquee", x: wx, y: wy, width: 0, height: 0 }) };
           this.world.appendChild(drag.node);
-          mode = this.tool === "graph" ? "newgraph" : "marquee";
+          mode = this.tool === "graph" || this.tool === "graph3d" ? "newgraph" : "marquee";
           return;
         }
         if (this.tool === "shape") {
@@ -1046,6 +1151,13 @@
           drag.dx = dx; drag.dy = dy;
           for (const id of drag.ids) this.els.get(id)?.setAttribute("transform", `translate(${dx} ${dy})`);
           this.selLayer.style.transform = `translate(${dx * this.cam.z}px, ${dy * this.cam.z}px)`;
+          return;
+        }
+        if (mode === "gpan" && drag.it.dim === 3) {
+          const it = drag.it;
+          it.azimuth = Math.round(((drag.az ?? 30) - (e.clientX - drag.x) * 0.4) % 360);
+          it.elevation = Math.round(Math.max(-89, Math.min(89, (drag.el ?? 22) + (e.clientY - drag.y) * 0.4)));
+          this.#scheduleRerender(it);
           return;
         }
         if (mode === "gpan") {
@@ -1145,10 +1257,12 @@
           const z = this.cam.z;
           if (r.w * z < 60 || r.h * z < 40) r = { x: drag.wx, y: drag.wy, w: 560 / z, h: 400 / z };
           const xr = 10, yr = (xr * r.h) / r.w;
-          const item = {
-            id: this.nextId("user"), by: "user", type: "graph", x: r.x, y: r.y, width: r.w, height: r.h,
-            view: { x_min: -xr, x_max: xr, y_min: -yr, y_max: yr }, equal_axes: true, legend: false, exprs: [{ text: "" }],
-          };
+          const item = this.tool === "graph3d"
+            ? { id: this.nextId("user"), by: "user", type: "graph", dim: 3, x: r.x, y: r.y, width: r.w, height: r.h, view: { x_min: -5, x_max: 5, y_min: -5, y_max: 5, z_min: -5, z_max: 5 }, legend: false, exprs: [{ text: "" }] }
+            : {
+              id: this.nextId("user"), by: "user", type: "graph", x: r.x, y: r.y, width: r.w, height: r.h,
+              view: { x_min: -xr, x_max: xr, y_min: -yr, y_max: yr }, equal_axes: true, legend: false, exprs: [{ text: "" }],
+            };
           this.addItem(item);
           this.setTool("select");
           this.select([item.id]);

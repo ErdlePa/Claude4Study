@@ -42,6 +42,7 @@
           <option value="rect">Rectangle</option><option value="ellipse">Ellipse</option>
         </select>
         <button data-tool="graph" class="tool" title="Coordinate system (G): drag a rectangle or click">📈</button>
+        <button data-tool="graph3d" class="tool" title="3D coordinate system (D): drag a rectangle or click; drag inside to rotate">🧊</button>
         <button data-tool="table" class="tool" title="Table (B): separate cells with |, first row = header">▦</button>
         <button data-tool="pin" class="tool" title="Numbered pin (Q) – e.g. &quot;look at pin 2&quot;">📍</button>
         <button data-tool="pan" class="tool" title="Pan the board (Space / right-drag)">✋</button>
@@ -51,6 +52,7 @@
         <input id="width" type="range" min="1" max="12" value="3" title="Stiftdicke" />
         <span class="sep"></span>
         <button id="undo" title="Undo (Ctrl+Z)">↶</button>
+        <button id="undo-claude" title="Remove Claude's last answer (Alt+Z)">↶<sub>C</sub></button>
         <button id="fit" title="Show everything (F)">⤢</button>
         <button id="new-board" title="New board">🗋</button>
         <button id="boards-button" title="Open boards (Ctrl+O)">📂</button>
@@ -89,6 +91,8 @@
   <script src="../../node_modules/mathjs/lib/browser/math.js"></script>
   <script src="richtext.js"></script>
   <script src="graph.js"></script>
+  <script src="graph3d.js"></script>
+  <script src="diagrams.js"></script>
   <script src="board.js"></script>
   <script src="graph-ui.js"></script>
   <script src="app.js"></script>
