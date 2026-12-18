@@ -617,8 +617,17 @@
     const xs = S.pts.map((q) => q[0]), ys = S.pts.map((q) => q[1]);
     const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
     const pad = 6;
-    S.g.setAttribute("transform", `translate(${(it.x - minX + pad).toFixed(2)} ${(it.y - minY + pad).toFixed(2)})`);
-    it.bbox = { x: it.x, y: it.y, w: maxX - minX + 2 * pad, h: maxY - minY + 2 * pad };
+    // The drawing's top-left corner sits at (x, y). When slider values move parts of it
+    // (bob, arrows, labels), that corner moves too, so keep the local origin where the
+    // first drawing put it: the fixed parts (pivot, ground, axes) then stay in place.
+    // A real change of the item (its params, kind, scale) places it afresh.
+    const sig = JSON.stringify([it.kind, it.scale, it.params]);
+    // kept in the item, so it survives saving, reloading and undo (which clone items)
+    let anchor = it.anchor;
+    if (!anchor || anchor.sig !== sig) anchor = it.anchor = { sig, x: minX, y: minY };
+    const ox = it.x - anchor.x + pad, oy = it.y - anchor.y + pad;
+    S.g.setAttribute("transform", `translate(${ox.toFixed(2)} ${oy.toFixed(2)})`);
+    it.bbox = { x: ox + minX - pad, y: oy + minY - pad, w: maxX - minX + 2 * pad, h: maxY - minY + 2 * pad };
     info.set(it, { texts: S.texts, values });
     return S.g;
   }

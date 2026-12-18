@@ -46,10 +46,17 @@
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && history.length && !input.value.includes("\n")) {
       e.preventDefault();
       histPos = Math.max(0, Math.min(history.length, histPos + (e.key === "ArrowUp" ? -1 : 1)));
-      input.value = history[histPos] ?? "";
+      input.value = history[histPos] ?? ""; fitInput();
     }
   });
-  input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px"; });
+  // Thin while empty, grows with the text; a scrollbar only once it reaches its max height.
+  function fitInput() {
+    input.style.height = "auto";
+    const h = input.value ? Math.min(input.scrollHeight + 2, 120) : 0;
+    input.style.height = h ? h + "px" : "";
+    input.style.overflowY = input.scrollHeight + 2 > 120 ? "auto" : "hidden";
+  }
+  input.addEventListener("input", fitInput);
 
   // Items Claude draws during a turn belong to that turn's chat messages.
   window.addEventListener("claude-group", (e) => { if (busy) turnGroups.push(e.detail); });
@@ -76,7 +83,7 @@
     e.preventDefault();
     const text = input.value.trim();
     if (!text) return;
-    input.value = ""; input.style.height = "auto";
+    input.value = ""; fitInput();
     history.push(text); histPos = history.length;
     const m = add("me", text);
     if (busy) { m.classList.add("queued"); m.title = "Wird nach der laufenden Antwort gesendet"; queue.push({ text, m }); return; }
@@ -86,10 +93,16 @@
   // only with the first question of a conversation, or when the user changed the board,
   // switched the mode or opened another board since the last question.
   let userEdited = false, sentOnce = false, lastCtx = "";
-  const board = window.__board;
-  const prevUserChange = board.onUserChange;
-  board.onUserChange = (...a) => { userEdited = true; return prevUserChange?.(...a); };
+  // app.js creates the board only after the fonts have loaded, so hook in once it exists.
+  function hookBoard(b) {
+    const prev = b.onUserChange;
+    b.onUserChange = (...a) => { userEdited = true; return prev?.(...a); };
+  }
+  if (window.__board) hookBoard(window.__board);
+  else window.addEventListener("board-ready", () => hookBoard(window.__board), { once: true });
   function withBoardState(text) {
+    const board = window.__board;
+    if (!board) return text;
     const ctx = `${window.__mode}|${$("board-name").textContent}`;
     if (sentOnce && !userEdited && ctx === lastCtx) return text;
     sentOnce = true; userEdited = false; lastCtx = ctx;
@@ -108,7 +121,9 @@
     window.api.chatAsk(withBoardState(text));
   }
   // Questions waiting behind a stopped or failed answer are not sent on their own.
+  // The board state may not have reached the session either: send it again with the next question.
   function dropQueue() {
+    sentOnce = false;
     for (const q of queue) { q.m.classList.remove("queued"); q.m.classList.add("dropped"); q.m.title = "Nicht gesendet"; }
     queue = [];
   }
@@ -175,7 +190,7 @@
       if (!toolLine) { toolLine = add("tool", "✎ " + label); toolLine.labels = [label]; }
       else if (toolLine.labels.at(-1) !== label) { toolLine.labels.push(label); toolLine.textContent = "✎ " + toolLine.labels.join(" · "); }
     } else if (m.type === "login") { setBusy(false); dropQueue(); offerLogin(lastAsk ? "chat" : retry); }
-    else if (m.type === "error") add("error", m.text);
+    else if (m.type === "error") { add("error", m.text); dropQueue(); }
     else if (m.type === "done") {
       setBusy(false); current = null; toolLine = null;
       linkTurn();

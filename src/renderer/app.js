@@ -44,6 +44,7 @@
     onViewChange: () => { panel?.position(); sliderBars?.sync(); },
     onOpenPanel: (id) => { if (panel.id === id && !panel.el.classList.contains("hidden")) panel.close(); else panel.open(id); },
   }));
+  window.dispatchEvent(new Event("board-ready"));
   panel = new GraphPanel(board, $("board-wrap"));
   sliderBars = new SliderBars(board, $("board-wrap"), () => panel);
 
@@ -293,6 +294,36 @@
   }
 
   // ---------------- self-check of what Claude drew ----------------
+  // A diagram's own sliders: "t = 0", "t = 0 [0..10]", "t = 0 [0..10..0.05]",
+  // {name, value, min, max, step} or {text, slider: {min, max, step}}.
+  function sliderRows(list) {
+    if (typeof list === "string" && /^\s*\[/.test(list)) try { list = JSON.parse(list); } catch {}
+    const rows = [];
+    for (const r of Array.isArray(list) ? list : String(list).split(/[;\n]/)) {
+      if (r == null || (typeof r === "string" && !r.trim())) continue;
+      if (typeof r === "object") {
+        if (r.text) { rows.push(r.slider ? { text: r.text, slider: r.slider } : { text: r.text }); continue; }
+        if (!r.name) return { error: `sliders: give each as "name = value [min..max]" or {name, value, min, max, step}` };
+        const sl = {};
+        for (const k of ["min", "max", "step"]) if (Number.isFinite(r[k])) sl[k] = r[k];
+        rows.push({ text: `${r.name} = ${r.value ?? 0}`, ...(Object.keys(sl).length ? { slider: sl } : {}) });
+        continue;
+      }
+      const m = /^\s*([A-Za-z_]\w*)\s*=\s*([^\[]+?)\s*(?:\[\s*([^\]]*)\])?\s*$/.exec(r);
+      if (!m) return { error: `sliders: "${r}" is not "name = value [min..max]"` };
+      const row = { text: `${m[1]} = ${m[2]}` };
+      if (m[3]) {
+        const [min, max, step] = m[3].split("..").map((x) => parseFloat(x));
+        const sl = {};
+        if (Number.isFinite(min)) sl.min = min;
+        if (Number.isFinite(max)) sl.max = max;
+        sl.step = Number.isFinite(step) ? step : Number.isFinite(min) && Number.isFinite(max) ? +((max - min) / 200).toPrecision(2) : 0.1;
+        row.slider = sl;
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
   const BLOCKS = ["text", "table", "graph", "diagram"];
   const shrink = (b, d) => ({ x: b.x + d, y: b.y + d, w: Math.max(0, b.w - 2 * d), h: Math.max(0, b.h - 2 * d) });
   const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -517,6 +548,11 @@
         if (input.height) patch.height = input.height;
         if (input.scale) patch.scale = input.scale;
         if (input.params && it.type === "diagram") patch.params = { ...it.params, ...input.params };
+        if (input.sliders !== undefined && it.type === "diagram") {
+          const rows = sliderRows(input.sliders);
+          if (rows.error) return rows;
+          patch.exprs = rows.length ? rows : undefined;
+        }
         if (input.link !== undefined && it.type === "diagram") {
           if (input.link && board.items.get(input.link)?.type !== "graph") return { error: `link: ${input.link} is not a coordinate system` };
           patch.link = input.link || undefined;
@@ -530,15 +566,18 @@
         return selfCheck(it, { id: it.id, bbox: bboxOut(it.bbox) });
       }
       case "diagram": {
+        let rows = null;
+        if (input.sliders) { rows = sliderRows(input.sliders); if (rows.error) return rows; }
         if (!Diagrams.KINDS.includes(input.kind)) return { error: `Unknown diagram kind "${input.kind}" (${Diagrams.KINDS.join(", ")})` };
-        const { kind, scale, color: ink, link, x, y, below, right_of, above, left_of, gap, reserve, ...params } = input;
+        const { kind, scale, color: ink, link, sliders, x, y, below, right_of, above, left_of, gap, reserve, ...params } = input;
         if (link && board.items.get(link)?.type !== "graph") return { error: `link: ${link} is not a coordinate system` };
         const d = { type: "diagram", kind, scale: scale ?? 1, color: color(ink), params };
         if (link) d.link = link;
+        else if (rows?.length) d.exprs = rows;
         Object.assign(d, place(input, () => board.sizeOf(d)));
         const r = await draw(d, action);
         const values = { ...Diagrams.info.get(d)?.values };
-        if (values.unresolved) { r.warning = `Could not compute ${values.unresolved.join(", ")} (unknown variables? link the diagram to a coordinate system with those sliders)`; delete values.unresolved; }
+        if (values.unresolved) { r.warning = `Could not compute ${values.unresolved.join(", ")} (unknown variables? give them as sliders, or link a coordinate system that has them)`; delete values.unresolved; }
         if (Object.keys(values).length) r.values = values;
         return r;
       }

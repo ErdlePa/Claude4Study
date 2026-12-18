@@ -538,7 +538,8 @@
               text: (t) => ({ node: this.#textNode(t), w: t.w, h: t.h }),
               measure: (t) => this.#measure(t),
               color,
-              vars: it.link ? GraphEngine.variables(this.items.get(it.link)) : null,
+              // driven by a linked coordinate system, or by the diagram's own sliders
+              vars: it.link ? GraphEngine.variables(this.items.get(it.link)) : it.exprs?.length ? GraphEngine.variables(it) : null,
             }));
           } catch (e) {
             console.error("diagram render", e);
@@ -796,7 +797,11 @@
           if (it.title) e.title = it.title;
         }
         if (it.type === "pin") e.n = it.n;
-        if (it.type === "diagram") e.kind = it.kind;
+        if (it.type === "diagram") {
+          e.kind = it.kind;
+          if (it.link) e.link = it.link;
+          if (it.exprs?.length) e.sliders = Object.entries(GraphEngine.variables(it)).map(([k, v]) => `${k} = ${+v.toPrecision(6)}`);
+        }
         if (it.group) e.group = it.group;
         if (this.selection.has(it.id)) e.selected = true;
         if (it.by === "user" && this.userChangedSinceTurn.has(it.id)) e.new = true;

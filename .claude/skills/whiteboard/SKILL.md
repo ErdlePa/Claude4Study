@@ -75,7 +75,13 @@ Then `graph_update` with `animate: {"variable": "t", "from": 0, "to": 10, "durat
 
 **3D** (analytic geometry, volumes, surfaces): `graph: 2x + y - z = 2; (1 + t, 2 - t, 3 + 2t); P = (1, 2, 3) | 3d | z -4..6`, `graph: z = x^2 - y^2 | 3d`, `graph: f(x) = sqrt(x); revolve(f, 0, 4) | 3d | x 0..4` (volume), `sphere(M, r)`. Compute intersections, distances and angles with `board_calc` (`cross`, `dot`, `norm`, `lusolve`) and draw the results as points.
 
-**Diagram + formula + sliders** (the student moves a slider and sees the physics change): put a `graph:` with the formula and its slider variables in the same answer and give the diagram expressions and `link`:
+**Diagram with sliders** (the student moves a slider and sees the physics change): give the diagram expressions and its own `sliders`. They appear as a bar below the sketch, with ▶ to play and a click on the number to type a value. **No coordinate system** unless a graph is asked for:
+```
+diagram: pendulum | angle phi0*cos(sqrt(g/l)*t)*180/pi | amplitude phi0*180/pi | length l | sliders phi0 = 0.4 [0..1]; l = 1 [0.3..2]; g = 9.81 [1..20]; t = 0 [0..10] | label.angle $\varphi = {{phi0*cos(sqrt(g/l)*t)*180/pi}}°$
+```
+Slider format: `name = value`, optionally `[min..max]` or `[min..max..step]`, separated by `;`.
+
+**Diagram + formula graph + sliders** (only when the graph of the formula is wanted too): put a `graph:` with the formula and its slider variables in the same answer and give the diagram expressions and `link`:
 ```
 # Thread pendulum
 diagram: pendulum | angle phi0*cos(sqrt(g/l)*t)*180/pi | amplitude phi0*180/pi | length l | link | label.angle $\varphi = {{phi0*cos(sqrt(g/l)*t)*180/pi}}°$

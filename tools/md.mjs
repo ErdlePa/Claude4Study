@@ -14,6 +14,8 @@
 //   diagram: incline | angle 30 | forces gravity normal friction | label.gravity $m\vec g$ | scale 0.8
 //   diagram: circuit | elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch | current I
 //   diagram: lens | f 3 | g 5 | G 1.5        (or diagram: KIND {json parameters})
+//   diagram: pendulum | angle phi0*cos(sqrt(g/l)*t)*180/pi | length l | sliders phi0 = 0.4 [0..1]; l = 1; g = 9.81; t = 0 [0..10]
+//                                  sliders: the diagram's own slider bar (▶ plays), no graph needed
 //   diagram: pendulum | angle phi0*cos(sqrt(g/l)*t)*180/pi | length l | link
 //                                  link: driven by the sliders of the nearest graph in the answer
 //   graph: z = x^2 - y^2 | 3d | z -5..5 | az 40 | el 25        3D coordinate system
@@ -95,6 +97,7 @@ function diagramInput(spec) {
     if (k.startsWith("label.")) (input.labels ??= {})[k.slice(6)] = v;
     else if (k === "forces") input.forces = vs.flatMap((x) => x.split(",")).filter(Boolean);
     else if (k === "elements") input.elements = elementsOf(v);
+    else if (k === "sliders") input.sliders = v.split(";").map((x) => x.trim()).filter(Boolean);
     else if (/^[[{]/.test(v)) input[k] = JSON.parse(v);
     else if (v === "true" || v === "false" || v === "") input[k] = v !== "false";
     else if (/^[-+]?[\d.]+(e-?\d+)?$/.test(v)) input[k] = Number(v);

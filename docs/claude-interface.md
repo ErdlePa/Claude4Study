@@ -71,7 +71,15 @@ Ready-made, correctly drawn sketches with LaTeX labels ([`src/renderer/diagrams.
 
 ### Diagrams driven by sliders
 
-Give a diagram `link` (the id of a coordinate system) and write its numeric parameters as expressions in that system's slider variables. Moving, playing or animating a slider redraws the diagram, and `{{expr}}` in a label shows a live value:
+Give a diagram its own `sliders` and write its numeric parameters as expressions in them. The sliders appear as a bar below the sketch: ▶ plays a slider, a click on the number lets you type a value (also `pi/4`). No coordinate system is needed:
+
+```
+diagram: pendulum | angle phi0*cos(sqrt(g/l)*t)*180/pi | length l | sliders phi0 = 0.4 [0..1]; l = 1; g = 9.81; t = 0 [0..10]
+```
+
+Each slider is `name = value`, optionally `[min..max]` or `[min..max..step]`; in the `diagram` tool `sliders` is a list of these strings (or `{name, value, min, max, step}`), and `edit_item` with `sliders` replaces them.
+
+To show the formula's graph as well, give the diagram `link` (the id of a coordinate system) and write its numeric parameters as expressions in that system's slider variables. Moving, playing or animating a slider redraws the diagram, and `{{expr}}` in a label shows a live value:
 
 ```
 diagram: pendulum | angle phi0*cos(sqrt(g/l)*t)*180/pi | amplitude phi0*180/pi | length l | link | label.angle $\varphi = {{phi0*cos(sqrt(g/l)*t)*180/pi}}°$
