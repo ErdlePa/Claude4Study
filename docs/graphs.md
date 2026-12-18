@@ -10,6 +10,7 @@ A coordinate system on the board holds a list of rows, one expression per row, m
 | `x^2 - 2` | the same; a bare expression in x is plotted |
 | `x = y^2` | a function of y (sideways) |
 | `f(x) = sin(a x)` | a named function; plotted, and usable in other rows (`f(2)`, `tangent(f, 1)`) |
+| `v(t) = v_0 - g t`, `x(t) = …` | a function of another variable; plotted with that variable on the horizontal axis (physics style) |
 | `g(x, k) = x^k` | a function with several parameters (not plotted, but usable in other rows) |
 | `a = 1` | a variable. A plain number turns into a **slider** with min/max/step and ▶ to play it |
 | `b = 2a + 1` | a variable computed from others |

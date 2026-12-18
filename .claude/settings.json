@@ -1,0 +1,9 @@
+{
+  "enabledMcpjsonServers": ["whiteboard"],
+  "permissions": {
+    "allow": [
+      "mcp__whiteboard",
+      "Bash(node tools/board.mjs:*)"
+    ]
+  }
+}

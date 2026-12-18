@@ -1,0 +1,68 @@
+---
+name: whiteboard
+description: Answer on the Claude4Study whiteboard - fast recipes for explanations, formulas, derivations, graphs with sliders, tables, sketches and diagrams, in study mode and teach mode. Use whenever the user asks a question or wants something drawn, plotted, written or shown on the whiteboard/board/Tafel, or refers to what they wrote on it.
+---
+
+# Answering on the whiteboard, fast
+
+The whiteboard tools come from the `whiteboard` MCP server (`mcp__whiteboard__*`). If they are not available, use `node tools/board.mjs` with the same tool names (see docs/claude-interface.md).
+
+## The fastest path
+
+1. **`board_state`** (brief by default) tells you the `mode`, the user's view, a free spot, and what is in view, new or selected. Skip it only for a follow-up to something you just drew.
+2. **One `board_do` call per answer**, containing every action. Leave out `x`/`y`: items are then placed automatically in free space in the user's view, each one below the item you drew last. Use `below` / `right_of` (an item id) for explicit layout and `show` at the end.
+3. **Check numbers** with `board_calc` (or the values that `graph` returns) before writing them. Never draw curves by hand: use `graph`.
+4. Look (`board_screenshot`) only when the user refers to their handwriting or the layout matters. The image comes back directly.
+
+Ids inside a single `board_do` call are not known in advance. To refer to an earlier action of the same batch, rely on automatic placement (each item goes below the previous one), or make a second call.
+
+## Mode
+
+- **teach** (the user is tutoring someone): draw exactly what was asked, nothing else. No explanatory text, no headings, no `point`. Reply in the chat with one short line at most. Animations are off automatically.
+- **study** (the user is learning): explain. Show the steps on the board, `point` at key terms, and explain briefly in the chat. Use the level the user is working at (e.g. a master's course in physics).
+
+Always answer in the user's language.
+
+## Recipes
+
+**A formula** (teach mode, or a quick answer):
+```json
+{"actions": [{"tool": "write", "input": {"text": "$$x_{1,2} = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$$", "size": 36}}], "fast": true}
+```
+Automatic placement puts it in the user's view, so no `show` is needed.
+
+**A derivation step by step**: a heading at size 40, then one `write` per step. Each step lands below the previous one. Highlight the result in a colour, and use `draw_shape` with `kind: "rect"` around it if it matters:
+```json
+{"actions": [
+  {"tool": "write", "input": {"text": "Free fall", "size": 40, "color": "yellow"}},
+  {"tool": "write", "input": {"text": "$m\\ddot{x} = -mg \\;\\Rightarrow\\; \\dot{x}(t) = v_0 - gt$"}},
+  {"tool": "write", "input": {"text": "$x(t) = x_0 + v_0 t - \\tfrac{1}{2} g t^2$", "color": "green", "size": 32}}
+]}
+```
+
+**A graph with a slider** (sliders make parameters tangible):
+```json
+{"tool": "graph", "input": {
+  "expressions": ["f(x) = A sin(k x - w t)", "A = 1", "k = 1", "w = 1", "t = 0"],
+  "x_min": -10, "x_max": 10, "y_min": -2.5, "y_max": 2.5, "x_label": "x in m", "y_label": "y in m"}}
+```
+Then `graph_update` with `animate: {"variable": "t", "from": 0, "to": 10, "duration_ms": 4000}` lets the wave run, and `open_panel: true` hands the sliders to the user.
+
+**Physics plots**: set `x_label` / `y_label` with units, `x_min`/`x_max` to the physically meaningful range, and leave `y_min`/`y_max` out to fit them automatically. Use `equal_axes: true` for geometry (circles, vectors, fields), and `x_pi: true` for trigonometric functions.
+
+**Calculus**: `["f(x) = x^3 - 3x", "f'(x)", "tangent(f, a)", "a = 1"]`, or `["f(x) = ...", "integral(f, 0, 2)", "riemann(f, 0, 2, n)", "n = 4"]`. The results contain the slope and the integral value.
+
+**Fields and ODEs**: `["y' = x - y", "(cos(t), sin(t))"]`, or a vector field `["(-y, x)"]` with `equal_axes: true`.
+
+**A value table**: `table` with `rows: [["$x$", "$f(x)$"], ["0", "1"], ...]`. Compute the values with `board_calc` first.
+
+**Arrows and labels** (forces, vectors, sketches): `draw_shape` with `kind: "arrow"`, absolute coordinates, and `label: "$\\vec F_G$"`. Get a free area from `board_state` (`free_spot_600x400`) and draw relative to it.
+
+**Fixing something**: `edit_item` (new text, colour or size) instead of erase + rewrite. `move_items` to make room.
+
+## Layout and style
+
+- Text size 28 by default, headings 40–44, key results 32. The board is dark: white is the default ink; use `yellow` for headings, `green` for results, `red`/`blue`/`orange` to tell things apart.
+- Keep 30–60 units of space between items (`gap`). Put related content side by side (`right_of`) and sequences top to bottom.
+- `fast: true` (on `board_do` or on a tool) skips the animation. Use it for corrections and in teach mode; keep the animation for explanations in study mode.
+- LaTeX: KaTeX supports `aligned`, `cases`, `pmatrix`, `\vec`, `\hat`, `\dot`, `\partial`, `\nabla`, `\int`, `\oint`, `\sum`, `\langle \rangle`, `\mathrm{d}`, `\text{}`. In JSON, backslashes are doubled.

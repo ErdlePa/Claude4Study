@@ -124,6 +124,10 @@
     if (op === "=") {
       if (/^(y'|dy\/dx)$/.test(lhs)) return { kind: "slopefield", body: rhs };
       let m;
+      // Physics style x(t) = …, y(t) = …, v(t) = …: a function of one variable, drawn with it
+      // on the horizontal axis (the variable is renamed to x for plotting).
+      if ((m = /^([xyr])\s*\(\s*([A-Za-z]\w*)\s*\)$/.exec(lhs)) && m[2] !== m[1] && m[2] !== "x" && m[2] !== "y")
+        return { kind: "fn_x", body: rhs.replace(new RegExp(`\\b${m[2]}\\b`, "g"), "x"), restrict, display: `${m[1]}(${m[2]})`, param: m[2], origBody: rhs };
       if ((m = /^([A-Za-z]\w*)\s*\(([^()]*)\)$/.exec(lhs)) && !VARS.has(m[1]))
         return { kind: "define_fn", name: m[1], params: m[2].split(",").map((p) => p.trim()).filter(Boolean), body: rhs, restrict };
       if (/^[A-Za-z]\w*$/.test(lhs) && !/^[xyr]{2,}$/.test(lhs)) {
@@ -442,7 +446,8 @@
           .replace(/\\mathrm\{(\w+?)\\?_\\?_d(\d)\}/g, (_, n, k) => n + "'".repeat(+k))
           .replace(/(\w+?)__d(\d)/g, (_, n, k) => n + "'".repeat(+k))
           .replace(/\\mathrm\{log10\}|\\log_\{10\}/g, "\\log")
-          .replace(/\\mathrm\{([A-Za-z])\}/g, "$1");
+          .replace(/\\mathrm\{([A-Za-z])\}/g, "$1")
+          .replace(/\b([A-Za-z])\\_(\w+)/g, "$1_{$2}");
       } catch { return `\\text{${s.replace(/[\\{}$&#^_%~]/g, "")}}`; }
     };
     const R = { "=": "=", "<": "<", ">": ">", "<=": "\\le", ">=": "\\ge" };
@@ -466,7 +471,7 @@
       case "define_fn": return `${r.name}(${r.params.join(",")}) = ${T(r.body)}${restr}`;
       case "define_point": return `${r.name} = \\left(${r.parts.map(T).join(",\\ ")}\\right)`;
       case "define_var": return `${T(r.name)} = ${T(r.body)}`;
-      case "fn_x": return `y = ${T(r.body)}${restr}`;
+      case "fn_x": return r.display ? `${r.display} = ${T(r.origBody)}${restr}` : `y = ${T(r.body)}${restr}`;
       case "fn_y": return `x = ${T(r.body)}${restr}`;
       case "polar": return `r = ${T(r.body)}${restr}`;
       case "relation": return `${T(r.lhs)} ${R[r.op]} ${T(r.rhs)}${restr}`;
@@ -670,7 +675,7 @@
           case "define_fn": {
             let fn;
             if (r.kind === "define_fn") {
-              if (r.params.length !== 1 || r.params[0] !== "x") break;
+              if (r.params.length !== 1) break; // f(x), v(t), … : the parameter runs along the horizontal axis
               const f = scope[r.name];
               fn = (a) => { try { return toNum(f(a)); } catch { return NaN; } };
             } else fn = (a) => ev(r.c);
@@ -901,7 +906,7 @@
     const xs = [];
     for (const r of rows) {
       if (r.error || r.e.hidden) continue;
-      if (r.kind === "fn_x" || (r.kind === "define_fn" && r.params[0] === "x" && r.params.length === 1)) {
+      if (r.kind === "fn_x" || (r.kind === "define_fn" && r.params.length === 1)) {
         for (let k = 0; k <= 200; k++) {
           const a = v.x_min + ((v.x_max - v.x_min) * k) / 200;
           scope.x = a;

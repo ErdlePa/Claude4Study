@@ -2,6 +2,7 @@
 // Drive the running Claude4Study whiteboard from the command line (see docs/claude-interface.md).
 //
 //   node tools/board.mjs state                 board summary (items, view, free space) and mode as JSON
+//   node tools/board.mjs state --brief         only the view, a free spot and the items in view / new / selected
 //   node tools/board.mjs mode                  "study" or "teach" (the switch in the app's toolbar)
 //   node tools/board.mjs shot                  screenshot of the current view -> prints PNG path
 //   node tools/board.mjs shot X Y W H          move the view to that world region, then screenshot
@@ -19,49 +20,21 @@
 // Tools: write, draw_shape, draw_path, graph, graph_update, table, edit_item, show, point, look, erase, move_items
 // (inputs: see src/main/tools.js).
 import fs from "fs";
-import path from "path";
-import os from "os";
-
-// The same folder Electron uses for app.getPath("appData").
-const appData =
-  process.platform === "win32" ? process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming")
-  : process.platform === "darwin" ? path.join(os.homedir(), "Library", "Application Support")
-  : process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), ".config");
-const controlFile = path.join(appData, "Claude4Study", "control.json");
-
-function control() {
-  if (!fs.existsSync(controlFile)) {
-    console.error("The app is not running (start it with: npm start).");
-    process.exit(2);
-  }
-  return JSON.parse(fs.readFileSync(controlFile, "utf8"));
-}
+import { call as rawCall } from "./client.mjs";
 
 async function call(method, route, body) {
-  const { port, token } = control();
-  let res;
   try {
-    res = await fetch(`http://127.0.0.1:${port}${route}`, {
-      method,
-      headers: { "x-board-token": token, "content-type": "application/json" },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    console.error("Could not reach the app. Is it running? (npm start)");
-    process.exit(2);
+    return await rawCall(method, route, body);
+  } catch (e) {
+    console.error(e.message);
+    process.exit(e.code === "not-running" ? 2 : 1);
   }
-  const data = await res.json();
-  if (!res.ok) {
-    console.error(`Error ${res.status}: ${data.error}`);
-    process.exit(1);
-  }
-  return data;
 }
 
 const [cmd, ...args] = process.argv.slice(2);
 let out;
 if (cmd === "state") {
-  out = await call("GET", "/state");
+  out = await call("GET", args.includes("--brief") ? "/state?brief=1" : "/state");
 } else if (cmd === "mode") {
   out = await call("GET", "/mode");
 } else if (cmd === "shot") {
@@ -90,7 +63,7 @@ if (cmd === "state") {
 } else if (cmd === "rename") {
   out = await call("POST", "/boards/rename", { board: args[0], name: args.slice(1).join(" ") });
 } else {
-  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 21).join("\n"));
+  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 22).join("\n"));
   process.exit(cmd ? 1 : 0);
 }
 console.log(JSON.stringify(out, null, 1));

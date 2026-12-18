@@ -1,11 +1,17 @@
-# The control interface: `tools/board.mjs`
+# The control interface: MCP tools and `tools/board.mjs`
 
-Claude Code (or any script on the same computer) controls the running app through a small HTTP server. The server listens on `127.0.0.1` only, refuses requests from web pages (any request with an `Origin` header), and requires a random token that changes on every start. The app writes the port and token to `control.json` in its data folder. `tools/board.mjs` reads that file and wraps everything in commands.
+Claude Code (or any script on the same computer) controls the running app through a small HTTP server. There are two clients:
+
+- **The MCP server** [`tools/mcp-server.mjs`](../tools/mcp-server.mjs), registered for this project in [`.mcp.json`](../.mcp.json). It gives Claude Code the board as native tools (`mcp__whiteboard__…`): every drawing tool below, plus `board_do` (several actions in one call), `board_state` (brief by default, `full: true` for everything), `board_screenshot` (returns the image itself), `board_calc` and `boards` (`action`: list, open, new, rename, delete). Every drawing tool also accepts `fast: true`. This is the fastest way: no shell, no temporary files, no escaping.
+- **The command line** `tools/board.mjs`, for scripts and as a fallback.
+
+The HTTP server The server listens on `127.0.0.1` only, refuses requests from web pages (any request with an `Origin` header), and requires a random token that changes on every start. The app writes the port and token to `control.json` in its data folder. `tools/board.mjs` reads that file and wraps everything in commands.
 
 ## Commands
 
 ```bash
 node tools/board.mjs state                # mode, open board, view, all items (ids, bounding boxes), free space
+node tools/board.mjs state --brief        # only the view, a free spot and the items in view, new or selected
 node tools/board.mjs mode                 # "study" or "teach"
 node tools/board.mjs shot                 # screenshot of the user's view → prints a PNG path
 node tools/board.mjs shot X Y W H         # move the view to that world region first
@@ -59,7 +65,7 @@ Colours: `white`, `yellow`, `orange`, `red`, `pink`, `purple`, `blue`, `cyan`, `
 | `erase` | `ids` | erased ids |
 | `move_items` | `ids`, `dx`, `dy` | moved ids |
 
-Position means either `x` and `y` (the top-left corner) or a **placement**: `below`, `right_of`, `above` or `left_of` an item id, with an optional `gap` (default 40). For `below` and `right_of`, an explicit `x` or `y` overrides the alignment.
+Position means `x` and `y` (the top-left corner), **nothing** (the item is placed automatically in free space in the user's view, below the item drawn last, or else the first free spot scanning the view), or a **placement**: `below`, `right_of`, `above` or `left_of` an item id, with an optional `gap` (default 40). For `below` and `right_of`, an explicit `x` or `y` overrides the alignment.
 
 The schemas with every field are in [`src/main/tools.js`](../src/main/tools.js).
 
@@ -88,7 +94,7 @@ If you'd rather not use `board.mjs`: every request needs the header `x-board-tok
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `GET /state` | | `{mode, whiteboard, board}` |
+| `GET /state` (`?brief=1`) | | `{mode, whiteboard, board}` |
 | `GET /mode` | | `{mode}` |
 | `POST /screenshot` | `{}`, `{ui: true}` or `{x, y, width, height}` | `{screenshot}` (file path) |
 | `POST /actions` | `{actions: [{tool, input}], fast}` | `{results}` |

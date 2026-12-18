@@ -229,15 +229,21 @@
     item.id = board.nextId("claude");
     item.by = "claude";
     const done = board.addItem(item, { animate: !action?.fast && window.__mode !== "teach" });
+    board.lastClaudeId = item.id;
     board.ensureVisible(item.bbox);
     await done;
     return { id: item.id, bbox: bboxOut(item.bbox) };
   }
 
   // x/y, or relative to another item: below / right_of / above / left_of (+ gap).
+  // Without x/y or an anchor, the item goes into free space in the user's view.
   function place(input, size) {
     const anchorId = input.below ?? input.right_of ?? input.above ?? input.left_of;
-    if (!anchorId) return { x: input.x, y: input.y };
+    if (!anchorId) {
+      if (Number.isFinite(input.x) && Number.isFinite(input.y)) return { x: input.x, y: input.y };
+      const s = size();
+      return board.findFreeSpot(s.w, s.h, input.gap ?? 40);
+    }
     const a = board.items.get(anchorId);
     if (!a) throw new Error(`No item with id ${anchorId}`);
     const gap = input.gap ?? 40, b = a.bbox;

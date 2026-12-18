@@ -670,8 +670,30 @@
       });
     }
 
+    // A free spot of w×h world units, preferably in the user's view and close to
+    // what Claude drew last (below it, then to its right).
+    findFreeSpot(w, h, margin = 40) {
+      const v = this.viewRect();
+      const boxes = [...this.items.values()].map((i) => i.bbox);
+      const free = (x, y) => !boxes.some((b) => intersects({ x: x - margin, y: y - margin, w: w + 2 * margin, h: h + 2 * margin }, b));
+      const fits = (x, y) => x >= v.x && y >= v.y && x + w <= v.x + v.w && y + h <= v.y + v.h;
+      const last = this.lastClaudeId && this.items.get(this.lastClaudeId);
+      if (last && intersects(last.bbox, v)) {
+        const b = last.bbox;
+        for (const [x, y] of [[b.x, b.y + b.h + margin], [b.x + b.w + margin, b.y]]) if (free(x, y) && fits(x, y)) return { x, y };
+      }
+      const step = Math.max(30, Math.min(v.w, v.h) / 40);
+      for (let y = v.y + margin; y + h <= v.y + v.h - margin / 2; y += step)
+        for (let x = v.x + margin; x + w <= v.x + v.w - margin / 2; x += step) if (free(x, y)) return { x: r1(x), y: r1(y) };
+      const all = this.contentBounds();
+      if (!all) return { x: r1(v.x + margin), y: r1(v.y + margin) };
+      // Nothing free in view: next to everything, level with the view.
+      const y = Math.max(all.y, Math.min(v.y + margin, all.y + all.h));
+      for (let x = all.x + all.w + margin * 3; ; x += step * 4) if (free(x, y)) return { x: r1(x), y: r1(y) };
+    }
+
     // ---------------- summary for Claude ----------------
-    summarize() {
+    summarize({ brief = false } = {}) {
       const v = this.viewRect();
       const rb = (b) => [r1(b.x), r1(b.y), r1(b.w), r1(b.h)];
       const entries = [];
@@ -716,13 +738,24 @@
         if (it.by === "user" && this.userChangedSinceTurn.has(it.id)) e.new = true;
         entries.push(e);
       }
+      const all = this.contentBounds();
+      if (brief) {
+        // Only what matters for a quick answer: things in view, new or selected.
+        const inView = (e) => { const [x, y, w, h] = e.bbox; return intersects({ x, y, w, h }, v); };
+        const short = entries.filter((e) => e.new || e.selected || inView(e)).slice(-40).map((e) => {
+          const o = { ...e };
+          if (o.text?.length > 60) o.text = o.text.slice(0, 57) + "…";
+          if (o.expressions) o.expressions = o.expressions.map((x) => x.text + (x.error ? `  ⚠ ${x.error}` : ""));
+          return o;
+        });
+        return { view: rb(v), zoom: +this.cam.z.toFixed(3), free_spot_600x400: this.findFreeSpot(600, 400), item_count: entries.length, items_in_view: short };
+      }
       // Keep the payload small: prefer things in view and newest items.
       let list = entries;
       if (list.length > 150) {
         const inView = (e) => { const [x, y, w, h] = e.bbox; return intersects({ x, y, w, h }, v); };
         list = [...entries.filter(inView), ...entries.filter((e) => !inView(e)).slice(-60)].slice(0, 150);
       }
-      const all = this.contentBounds();
       return {
         view: rb(v),
         zoom: +this.cam.z.toFixed(3),

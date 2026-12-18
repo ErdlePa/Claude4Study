@@ -12,7 +12,8 @@ const region = {
   height: { type: "number" },
 };
 
-// Instead of x/y, place a new item relative to an existing one.
+// Position of a new item: x/y, relative to an existing item, or (with neither)
+// automatically in free space in the user's view, next to what you drew last.
 const placement = {
   below: { type: "string", description: "Id of an item: put this one below it (left edges aligned unless x is given)" },
   right_of: { type: "string", description: "Id of an item: put this one to its right (top edges aligned unless y is given)" },
@@ -41,8 +42,8 @@ const TOOLS = [
       type: "object",
       properties: {
         text: { type: "string" },
-        x: num,
-        y: num,
+        x: { type: "number", description: "Left edge. Omit x and y (and the placement fields) to place it automatically in free space in the user's view" },
+        y: { type: "number", description: "Top edge" },
         size: { type: "number", description: "Font size in world units. Default 28; headings ~44; small notes ~20." },
         color: { type: "string", description: COLOR_DESC },
         max_width: { type: "number", description: "Wrap width in world units. Default 900." },
@@ -99,8 +100,8 @@ const TOOLS = [
       type: "object",
       properties: {
         expressions: { type: "array", items: exprItem, description: EXPR_HELP },
-        x: num,
-        y: num,
+        x: { type: "number", description: "Left edge. Omit x and y (and the placement fields) to place it automatically in free space in the user's view" },
+        y: { type: "number", description: "Top edge" },
         width: { type: "number", description: "Default 640" },
         height: { type: "number", description: "Default 440" },
         x_min: { type: "number", description: "Default -10" },
@@ -154,8 +155,8 @@ const TOOLS = [
       type: "object",
       properties: {
         rows: { type: "array", items: { type: "array" }, description: "[[\"$x$\", \"$f(x)$\"], [\"0\", \"1\"], ...]" },
-        x: num,
-        y: num,
+        x: { type: "number", description: "Left edge. Omit x and y (and the placement fields) to place it automatically in free space in the user's view" },
+        y: { type: "number", description: "Top edge" },
         size: { type: "number", description: "Font size, default 24" },
         color: { type: "string", description: COLOR_DESC },
         header: { type: "boolean", description: "Style the first row as header. Default true" },
@@ -255,8 +256,8 @@ function validate(name, input) {
       (spec.enum && !spec.enum.includes(val));
     if (bad) return `Field "${key}" has the wrong type`;
   }
-  if (tool.input_schema.position && !PLACED.some((k) => k in input) && !(Number.isFinite(input.x) && Number.isFinite(input.y)))
-    return "Give x and y, or a placement: below / right_of / above / left_of an item id";
+  if (tool.input_schema.position && ("x" in input) !== ("y" in input) && !PLACED.some((k) => k in input))
+    return "Give both x and y, a placement (below / right_of / above / left_of an item id), or neither for automatic placement";
   if (name === "draw_path" && !input.points.every((p) => Array.isArray(p) && p.length >= 2 && p.every(Number.isFinite)))
     return 'Field "points" must be [[x,y], ...] numbers';
   if (name === "show" && !input.ids && !["x", "y", "width", "height"].every((k) => k in input))

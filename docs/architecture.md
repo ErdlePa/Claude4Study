@@ -3,7 +3,8 @@
 Claude4Study is a small [Electron](https://www.electronjs.org) app without a build step: the main process is CommonJS Node code, and the window runs plain browser scripts. Its only runtime libraries are [KaTeX](https://katex.org) for LaTeX and [mathjs](https://mathjs.org) for evaluating expressions.
 
 ```
-Claude Code ──▶ tools/board.mjs ──HTTP 127.0.0.1──▶ src/main/control.js
+Claude Code ──▶ tools/mcp-server.mjs ─┐
+            └─▶ tools/board.mjs ──────┴─HTTP 127.0.0.1──▶ src/main/control.js
                                                         │ IPC
                                                         ▼
                                    src/renderer (board, graphs, toolbar)
@@ -24,7 +25,11 @@ Claude Code ──▶ tools/board.mjs ──HTTP 127.0.0.1──▶ src/main/con
 | `src/renderer/graph-ui.js` | the expression panel of a selected coordinate system |
 | `src/renderer/richtext.js` | text with `$…$` / `$$…$$` to HTML with KaTeX |
 | `src/renderer/app.js` | wires everything together and runs Claude's actions |
-| `tools/board.mjs` | the command line for Claude Code |
+| `tools/client.mjs` | HTTP client for the control server, shared by the two below |
+| `tools/mcp-server.mjs` | MCP server (stdio, JSON-RPC) exposing the board tools to Claude Code |
+| `tools/board.mjs` | the command line |
+| `.mcp.json`, `.claude/settings.json` | registers the MCP server for Claude Code and allows its tools |
+| `.claude/skills/whiteboard/SKILL.md` | the skill with the fast workflow and recipes |
 | `tools/calc.mjs` | the calculator behind `board.mjs calc` |
 
 ## How an action flows
@@ -69,4 +74,4 @@ npm start
 
 There is no build step and no hot reload: restart the app after changing a file. Errors and warnings from the window are printed in the terminal that runs `npm start`. Most changes can be checked by drawing through `tools/board.mjs` and looking at `node tools/board.mjs shot --ui`.
 
-To add a drawing tool for Claude: add its schema to `TOOLS` in `src/main/tools.js`, handle it in `runAction` in `src/renderer/app.js`, and document it in `docs/claude-interface.md` and `CLAUDE.md`. To add a new kind of graph row: classify it in `classify()` in `src/renderer/graph.js`, compile it in `compileRow()`, and draw it in `render()`.
+To add a drawing tool for Claude: add its schema to `TOOLS` in `src/main/tools.js` (the MCP server picks it up automatically), handle it in `runAction` in `src/renderer/app.js`, and document it in `docs/claude-interface.md` and, if useful, as a recipe in the whiteboard skill. To add a new kind of graph row: classify it in `classify()` in `src/renderer/graph.js`, compile it in `compileRow()`, and draw it in `render()`.

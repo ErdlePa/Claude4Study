@@ -40,7 +40,8 @@ function startControlServer({ userDataDir, getWin, runAction, boards }) {
     if (!win) throw Object.assign(new Error("window not ready"), { status: 503 });
 
     if (req.method === "GET" && url.pathname === "/state") {
-      const { mode, board } = JSON.parse(await win.webContents.executeJavaScript("JSON.stringify({ mode: window.__mode, board: window.__board.summarize() })"));
+      const brief = !!url.searchParams.get("brief");
+      const { mode, board } = JSON.parse(await win.webContents.executeJavaScript(`JSON.stringify({ mode: window.__mode, board: window.__board.summarize({ brief: ${brief} }) })`));
       return { mode, whiteboard: boards.current().meta, board };
     }
     if (req.method === "GET" && url.pathname === "/mode") {

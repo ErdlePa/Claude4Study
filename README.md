@@ -19,7 +19,11 @@ Use it to **study** (Claude explains) or to **teach** (you tutor someone, and Cl
             Claude4Study app (Electron)  ◀──pen, mouse── You
 ```
 
-The app is only the board. All conversation happens in Claude Code, so it works with your existing Claude subscription and in whatever language you write. Claude Code reads [CLAUDE.md](CLAUDE.md) in this folder and learns from it how to use the board.
+The app is only the board. All conversation happens in Claude Code, so it works with your existing Claude subscription and in whatever language you write. When you open Claude Code in this folder, it picks up three things:
+
+- the **whiteboard MCP server** ([.mcp.json](.mcp.json), [tools/mcp-server.mjs](tools/mcp-server.mjs)), which gives Claude the board tools (`board_do`, `graph`, `write`, `board_screenshot`, …) directly
+- the **whiteboard skill** ([.claude/skills/whiteboard](.claude/skills/whiteboard/SKILL.md)), with a fast workflow and recipes for formulas, derivations, graphs with sliders and diagrams
+- [CLAUDE.md](CLAUDE.md), the project instructions, and [.claude/settings.json](.claude/settings.json), which allows the board tools so Claude doesn't ask before every drawing
 
 ## Requirements
 
@@ -46,7 +50,7 @@ The whiteboard window opens. Then open **Claude Code in the same folder** (`clau
 >
 > Open the board about Fourier series from yesterday.
 
-The app must be running while Claude draws. Claude Code may ask for permission to run `node tools/board.mjs` the first time.
+The app must be running while Claude draws. The first time, Claude Code asks you to approve the project's `whiteboard` MCP server; after that, the board tools run without prompts. If the tools don't show up, run `/mcp` in Claude Code, or restart the session in this folder.
 
 ## Using the board
 
@@ -93,7 +97,7 @@ Select a coordinate system to open its panel. Type one expression per row, for e
 ## Documentation
 
 - [docs/graphs.md](docs/graphs.md): the full expression syntax of coordinate systems
-- [docs/claude-interface.md](docs/claude-interface.md): the `tools/board.mjs` command line and every drawing tool, for Claude Code or your own scripts
+- [docs/claude-interface.md](docs/claude-interface.md): the MCP tools, the `tools/board.mjs` command line and every drawing tool, for Claude Code or your own scripts
 - [docs/architecture.md](docs/architecture.md): how the app is built, where data is stored, and how to develop it
 - [CLAUDE.md](CLAUDE.md): the instructions Claude Code follows in this folder
 
