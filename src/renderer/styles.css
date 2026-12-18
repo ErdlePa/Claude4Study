@@ -158,3 +158,17 @@ body.teach #board-wrap { box-shadow: inset 0 0 0 2px rgba(201,100,66,.45); }
 .board-info { font-size: 11px; color: #888; padding: 0 5px; }
 .board-actions { display: flex; gap: 6px; }
 .board-actions .primary { flex: 1; }
+
+/* ---- chat with the embedded Claude Code ---- */
+#chat { right: 12px; bottom: 12px; width: 340px; max-height: 45%; display: flex; flex-direction: column; padding: 8px; gap: 6px; }
+#chat-log { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.4; }
+#chat-log:empty { display: none; }
+#chat .msg { padding: 4px 8px; border-radius: 8px; white-space: pre-wrap; user-select: text; }
+#chat .msg.me { background: #3a3e46; align-self: flex-end; }
+#chat .msg.claude { background: #2c3a52; }
+#chat .msg.tool { color: #8b909a; font-size: 11px; padding: 0 8px; }
+#chat .msg.error { background: #5a2a2a; }
+#chat-form { display: flex; gap: 4px; }
+#chat-input { flex: 1; min-width: 0; background: #1d1f23; color: inherit; border: 1px solid #3a3e46; border-radius: 8px; padding: 6px 8px; }
+#chat.busy #chat-input { opacity: .6; }
+#chat-form button { background: #3a3e46; color: inherit; border: 0; border-radius: 8px; padding: 0 9px; cursor: pointer; }

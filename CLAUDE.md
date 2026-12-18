@@ -1,6 +1,6 @@
 # Claude4Study
 
-An Electron app: an infinite whiteboard on which you (Claude Code) answer and teach with drawing tools. All conversation happens in this chat. The app is only the board: it has no chat, no voice and no Claude API calls, and that is deliberate. See README.md and docs/.
+An Electron app: an infinite whiteboard on which you (Claude Code) answer and teach with drawing tools. All conversation happens in this chat. The app is the board plus a small chat panel (bottom right). The panel talks to a `claude` CLI process that the app starts itself (`src/main/claude.js`, stream-json, the user's own `claude login`, no API key, no Claude API calls). That process is a normal Claude Code session in this folder, so it uses the same `.mcp.json`, settings and prompt hook as a terminal session. Chatting in a terminal still works the same. See README.md and docs/.
 
 ## Answering on the whiteboard
 
