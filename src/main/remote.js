@@ -18,6 +18,7 @@ function startRemote({ send }) {
     const { cmd, shell } = claudeCommand();
     proc = spawn(cmd, ["remote-control", "--name", "Claude4Study"], { cwd: PROJECT_DIR, shell, windowsHide: true });
     const mine = proc;
+    mine.stdin.on("error", () => {});
     emit("starting", "Remote Control startet …");
     let last = "", confirmed = false;
     const onData = (d) => {

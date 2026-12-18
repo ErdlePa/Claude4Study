@@ -7,15 +7,15 @@
 
   // Collapsed by default; the choice is remembered.
   const chat = $("chat");
-  const setCollapsed = (c) => {
+  const setCollapsed = (c, focus = true) => {
     chat.classList.toggle("collapsed", c);
     $("chat-toggle").textContent = c ? "▴" : "▾";
-    if (!c) { $("chat-dot").classList.add("hidden"); log.scrollTop = log.scrollHeight; input.focus(); }
+    if (!c) { $("chat-dot").classList.add("hidden"); log.scrollTop = log.scrollHeight; if (focus) input.focus(); }
     try { localStorage.setItem("chat-open", c ? "0" : "1"); } catch {}
   };
   $("chat-toggle").onclick = () => setCollapsed(!chat.classList.contains("collapsed"));
   $("chat-head").onclick = (e) => { if (e.target.id !== "chat-toggle") $("chat-toggle").click(); };
-  setCollapsed(localStorage.getItem("chat-open") !== "1");
+  setCollapsed(localStorage.getItem("chat-open") !== "1", false);
 
   const setBusy = (b) => {
     busy = b;

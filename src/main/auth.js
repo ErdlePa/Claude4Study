@@ -3,9 +3,6 @@
 const { spawn, execFile } = require("child_process");
 const { claudeCommand } = require("./claude");
 
-const LOGIN_RE = /logged in|not logged|log in|login|sign in|authenticat|unauthori[sz]ed|401|invalid api key/i;
-const needsLogin = (text) => LOGIN_RE.test(String(text || ""));
-
 function status() {
   const { cmd, shell } = claudeCommand();
   return new Promise((resolve) => {
@@ -30,4 +27,4 @@ function login(onOutput) {
   });
 }
 
-module.exports = { status, login, needsLogin };
+module.exports = { status, login };

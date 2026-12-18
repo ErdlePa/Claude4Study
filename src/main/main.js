@@ -160,9 +160,9 @@ app.whenReady().then(() => {
   claude = startClaude({ send: (m) => win?.webContents.send("chat-event", m) });
   store = new BoardStore(path.join(app.getPath("userData"), "boards"), { trash: (f) => shell.trashItem(f) });
   createWindow();
-  // Not signed in yet: offer the sign-in right away.
-  auth.status().then((ok) => { if (!ok) win?.webContents.once("did-finish-load", () => win.webContents.send("chat-event", { type: "login" })); if (!ok && !win.webContents.isLoading()) win.webContents.send("chat-event", { type: "login" }); });
-  stopControl = startControlServer({
+  // Sign-in is offered when the chat or Remote Control report a login error (auth.status is not
+  // reliable here: the app can inherit a login that `claude auth status` does not see).
+    stopControl = startControlServer({
     userDataDir: app.getPath("userData"),
     getWin: () => win,
     runAction,

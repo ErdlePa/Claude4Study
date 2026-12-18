@@ -16,7 +16,7 @@ function claudeCommand() {
   return fs.existsSync(exe) ? { cmd: exe, shell: false } : { cmd: "claude", shell: process.platform === "win32" };
 }
 
-const needsLoginText = (t) => /logged in|not logged|please run .*login|invalid api key|authentication/i.test(String(t || ""));
+const needsLoginText = (t) => /not logged in|must be logged in|please run .*login|invalid api key|failed to authenticate/i.test(String(t || ""));
 
 function startClaude({ send }) {
   let proc = null;
@@ -46,8 +46,10 @@ function startClaude({ send }) {
       return false;
     }
     const mine = proc;
+    mine.stdin.on("error", () => {});
     mine.stdout.setEncoding("utf8");
     mine.stdout.on("data", (chunk) => {
+      if (proc !== mine) return;
       buf += chunk;
       let i;
       while ((i = buf.indexOf("\n")) >= 0) {
@@ -60,10 +62,14 @@ function startClaude({ send }) {
     mine.stderr.setEncoding("utf8");
     mine.stderr.on("data", (d) => (err = (err + d).slice(-2000)));
     mine.on("error", (e) => {
+      if (proc !== mine) return;
       emit({ type: "error", text: e.code === "ENOENT" ? "`claude` wurde nicht gefunden. Claude Code installieren und `claude login` ausführen." : String(e.message) });
+      proc = null;
+      if (busy) { busy = false; emit({ type: "done" }); }
     });
     mine.on("close", (code) => {
-      if (proc === mine) proc = null;
+      if (proc !== mine) return;
+      proc = null;
       if (busy) {
         busy = false;
         emit(needsLoginText(err) ? { type: "login", text: err.trim() } : { type: "error", text: err.trim() || `Claude wurde beendet (Code ${code}).` });
