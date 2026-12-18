@@ -288,6 +288,16 @@
     return res;
   }
 
+  // Drawing animations and camera moves run in this queue, one after the other,
+  // while Claude's call returns at once: Claude can go on answering while the
+  // student watches the answer being written. Esc (or a new board) skips the rest.
+  let visualChain = Promise.resolve();
+  function queueVisual(run, skip) {
+    const my = epoch;
+    visualChain = visualChain.then(() => (my === epoch ? run() : skip?.())).catch((e) => console.error(e));
+    return visualChain;
+  }
+
   async function draw(item, action) {
     item.id = board.nextId("claude");
     item.by = "claude";
@@ -295,10 +305,17 @@
       item.group = currentGroup;
       groupLog.at(-1)?.added.add(item.id);
     }
-    const done = board.addItem(item, { animate: !action?.fast && window.__mode !== "teach" });
+    board.addItem(item);
     board.lastClaudeId = item.id;
-    board.ensureVisible(item.bbox);
-    await done;
+    if (!action?.fast && window.__mode !== "teach") {
+      board.els.get(item.id).style.visibility = "hidden";
+      const show = () => { const n = board.els.get(item.id); if (n) n.style.visibility = ""; return n; };
+      queueVisual(async () => {
+        if (!show()) return;
+        board.ensureVisible(item.bbox);
+        await board.animateItem(item.id);
+      }, show);
+    } else queueVisual(() => { board.ensureVisible(item.bbox); });
     return selfCheck(item, { id: item.id, bbox: bboxOut(item.bbox) });
   }
 
@@ -309,11 +326,17 @@
     if (!anchorId) {
       if (Number.isFinite(input.x) && Number.isFinite(input.y)) return { x: input.x, y: input.y };
       const s = size();
-      return board.findFreeSpot(s.w, s.h, input.gap ?? 40);
+      const r = input.reserve; // room for a whole answer that starts with this item
+      return board.findFreeSpot(Math.max(s.w, r?.w ?? 0), Math.max(s.h, r?.h ?? 0), input.gap ?? 40);
     }
-    const a = board.items.get(anchorId);
-    if (!a) throw new Error(`No item with id ${anchorId}`);
-    const gap = input.gap ?? 40, b = a.bbox;
+    // An anchor can be one id or several (then their combined box, e.g. a whole column).
+    let b = null;
+    for (const id of [anchorId].flat()) {
+      const a = board.items.get(id);
+      if (!a) throw new Error(`No item with id ${id}`);
+      b = b ? union(b, a.bbox) : { ...a.bbox };
+    }
+    const gap = input.gap ?? 40;
     if (input.below) return { x: input.x ?? b.x, y: b.y + b.h + gap };
     if (input.right_of) return { x: b.x + b.w + gap, y: input.y ?? b.y };
     const s = size();
@@ -420,8 +443,9 @@
           }
           const from = an.from ?? parseFloat(it.exprs[idx].text.split("=")[1]), to = an.to, dur = an.duration_ms ?? 3000;
           const myEpoch = epoch;
-          const t0 = performance.now();
-          await new Promise((resolve) => {
+          let t0;
+          queueVisual(() => new Promise((resolve) => {
+            t0 = performance.now();
             const step = (now) => {
               if (myEpoch !== epoch) return resolve();
               const t = Math.min(1, (now - t0) / dur);
@@ -431,8 +455,7 @@
               if (t < 1) BoardUtil.frame(step); else resolve();
             };
             BoardUtil.frame(step);
-          });
-          refreshPanel(it.id);
+          }).then(() => refreshPanel(it.id)));
         }
         return { id: it.id, bbox: bboxOut(it.bbox), view: it.view, expressions: graphResult(it) };
       }
@@ -472,19 +495,30 @@
         } else {
           rect = { x: input.x, y: input.y, w: input.width, h: input.height };
         }
-        await board.showRect(rect, input.padding ?? 80);
-        return { ok: true, view: bboxOut(board.viewRect()) };
+        if (input.if_needed) {
+          // Only if it doesn't fit in the view yet, and without zooming in.
+          queueVisual(() => {
+            if (performance.now() - board.lastUserInteraction < 2500) return;
+            const v = board.viewRect();
+            if (rect.x >= v.x && rect.y >= v.y && rect.x + rect.w <= v.x + v.w && rect.y + rect.h <= v.y + v.h) return;
+            return board.animateCamera(board.cameraFor(rect, input.padding ?? 60, board.cam.z), 700);
+          });
+        } else queueVisual(() => board.showRect(rect, input.padding ?? 80));
+        return { ok: true };
       }
       case "point": {
         const r = input.width && input.height
           ? { x: input.x, y: input.y, w: input.width, h: input.height }
           : { x: input.x - 20, y: input.y - 20, w: 40, h: 40 };
-        await board.ensureVisible(r);
-        board.laser(input);
-        await sleep(action.fast ? 100 : 350);
+        queueVisual(async () => {
+          await board.ensureVisible(r);
+          board.laser(input);
+          await sleep(action.fast ? 100 : 350);
+        });
         return { ok: true };
       }
       case "look": {
+        await visualChain;
         await board.showRect({ x: input.x, y: input.y, w: input.width, h: input.height }, 20, 600);
         await sleep(150);
         const image = await captureView();
@@ -494,6 +528,7 @@
         await saveThumbnail();
         return { ok: true };
       case "snapshot":
+        await visualChain;
         return { image: await captureView({ ui: !!input.ui }), info: { view: bboxOut(board.viewRect()) } };
       case "erase": {
         const ids = withGroups(input);

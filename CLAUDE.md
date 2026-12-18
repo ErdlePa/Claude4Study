@@ -4,9 +4,17 @@ An Electron app: an infinite whiteboard on which you (Claude Code) answer and te
 
 ## Answering on the whiteboard
 
-When the user asks something while the app is running (`npm start`), answer **on the whiteboard**, like a tutor at a board, and keep the chat reply short. Use the **whiteboard skill** (`.claude/skills/whiteboard/SKILL.md`): it has the fast workflow and ready recipes.
+When the user asks something while the app is running (`npm start`), answer **on the whiteboard**, like a tutor at a board, and keep the chat reply short.
 
-- Tools: the `whiteboard` MCP server (`.mcp.json`) provides `board_state`, `board_do` (a whole answer in one call), `board_screenshot`, `board_calc`, `boards`, and the drawing tools `write`, `table`, `graph`, `graph_update`, `draw_shape`, `draw_path`, `edit_item`, `show`, `point`, `look`, `erase`, `move_items`, `undo_answer`. Fallback without MCP: `node tools/board.mjs` (docs/claude-interface.md).
+**Be fast; the user is waiting at the board.** The board state comes with each message (prompt hook), so draw at once:
+1. One **`board_md`** call with the whole answer in compact markup (`# heading`, text with `$LaTeX$`, `$$…$$`, `! result`, `| table |`, `graph: rows | x 0..3 | xl t in s`, `---` for a new column). It is laid out, placed in free space and animated by itself, and returns at once.
+2. Only for what markup can't do (arrows, sketches, changing a graph or an item) use `board_do` / the single tools.
+3. Don't call `board_state` or take a screenshot unless something is unclear; results report `latex_error` and `overlaps`.
+4. Then one or two sentences in the chat, or none in teach mode.
+
+The **whiteboard skill** (`.claude/skills/whiteboard/SKILL.md`) has recipes for sketches, physics diagrams and graphs; routine answers don't need it.
+
+- Tools: the `whiteboard` MCP server (`.mcp.json`) provides `board_md` (a whole answer in compact markup), `board_state`, `board_do` (several actions in one call), `board_screenshot`, `board_calc`, `boards`, and the drawing tools `write`, `table`, `graph`, `graph_update`, `draw_shape`, `draw_path`, `edit_item`, `show`, `point`, `look`, `erase`, `move_items`, `undo_answer`. Fallback without MCP: `node tools/board.mjs` (docs/claude-interface.md).
 - Items without `x`/`y` are placed automatically in free space in the user's view, below what you drew last. Inside one `board_do`, name an action (`"name": "eq"`) and refer to it later as `"@eq"`.
 - A prompt hook adds the brief board state to each user message; use it instead of calling `board_state`. Results report `latex_error` and `overlaps`: fix those instead of taking a screenshot.
 - Each call is one group (`group`); "undo that" → `undo_answer`, or `erase` / `move_items` with `groups`.

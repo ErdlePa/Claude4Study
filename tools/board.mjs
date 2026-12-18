@@ -10,6 +10,7 @@
 //   node tools/board.mjs do actions.json       run a JSON array of {tool, input} actions in order
 //   node tools/board.mjs do -                  same, reading the JSON from stdin
 //   node tools/board.mjs do --fast FILE        no drawing animations (instant)
+//   node tools/board.mjs md FILE|-             draw a whole answer written in compact markup (see tools/md.mjs)
 //   node tools/board.mjs calc "EXPR; EXPR"     compute with mathjs (derivative, simplify, units, integral, roots, ...)
 //   node tools/board.mjs boards                list the saved whiteboards (newest first)
 //   node tools/board.mjs open NAME|ID          open a whiteboard (part of the name is enough)
@@ -48,6 +49,13 @@ if (cmd === "state") {
   const src = file === "-" || !file ? fs.readFileSync(0, "utf8") : fs.readFileSync(file, "utf8");
   const parsed = JSON.parse(src);
   out = await call("POST", "/actions", { actions: Array.isArray(parsed) ? parsed : parsed.actions, fast });
+} else if (cmd === "md") {
+  const fast = args.includes("--fast");
+  const file = args.filter((a) => a !== "--fast")[0];
+  const { mdToActions } = await import("./md.mjs");
+  const { actions, warnings } = mdToActions(file === "-" || !file ? fs.readFileSync(0, "utf8") : fs.readFileSync(file, "utf8"));
+  out = await call("POST", "/actions", { actions, fast });
+  if (warnings.length) out.warnings = warnings;
 } else if (cmd === "calc") {
   const { calc } = await import("./calc.mjs");
   console.log(calc(args.join(" ")));
@@ -63,7 +71,7 @@ if (cmd === "state") {
 } else if (cmd === "rename") {
   out = await call("POST", "/boards/rename", { board: args[0], name: args.slice(1).join(" ") });
 } else {
-  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 22).join("\n"));
+  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 23).join("\n"));
   process.exit(cmd ? 1 : 0);
 }
 console.log(JSON.stringify(out, null, 1));

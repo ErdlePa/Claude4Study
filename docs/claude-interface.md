@@ -2,7 +2,7 @@
 
 Claude Code (or any script on the same computer) controls the running app through a small HTTP server. There are two clients:
 
-- **The MCP server** [`tools/mcp-server.mjs`](../tools/mcp-server.mjs), registered for this project in [`.mcp.json`](../.mcp.json). It gives Claude Code the board as native tools (`mcp__whiteboard__…`): every drawing tool below, plus `board_do` (several actions in one call), `board_state` (brief by default, `full: true` for everything), `board_screenshot` (returns the image itself), `board_calc` and `boards` (`action`: list, open, new, rename, delete). Every drawing tool also accepts `fast: true`. This is the fastest way: no shell, no temporary files, no escaping.
+- **The MCP server** [`tools/mcp-server.mjs`](../tools/mcp-server.mjs), registered for this project in [`.mcp.json`](../.mcp.json). It gives Claude Code the board as native tools (`mcp__whiteboard__…`): every drawing tool below, plus `board_md` (a whole answer in compact markup, see below), `board_do` (several actions in one call), `board_state` (brief by default, `full: true` for everything), `board_screenshot` (returns the image itself), `board_calc` and `boards` (`action`: list, open, new, rename, delete). Every drawing tool also accepts `fast: true`. This is the fastest way: no shell, no temporary files, no escaping.
 - **The command line** `tools/board.mjs`, for scripts and as a fallback.
 - **A prompt hook** [`tools/prompt-hook.mjs`](../tools/prompt-hook.mjs), set up in [`.claude/settings.json`](../.claude/settings.json) (`UserPromptSubmit`). It adds the brief board state (mode, view, free spot, items in view) to each of your messages, so Claude can draw right away without calling `board_state` first. It prints nothing when the app is not running.
 
@@ -20,6 +20,7 @@ node tools/board.mjs shot --ui            # the whole window, with toolbar and p
 node tools/board.mjs do actions.json      # run a list of actions in order
 node tools/board.mjs do --fast FILE       # the same without drawing animations
 node tools/board.mjs do -                 # read the actions from stdin
+node tools/board.mjs md FILE|-            # draw an answer written in compact markup (see below)
 node tools/board.mjs calc "EXPR; EXPR"    # calculator (see below)
 node tools/board.mjs boards               # list saved boards, newest first
 node tools/board.mjs open NAME|ID         # open a board (part of the name is enough)
@@ -29,6 +30,28 @@ node tools/board.mjs delete ID            # move a board to the Recycle Bin (exa
 ```
 
 Everything prints JSON. Screenshots are saved in `<data folder>/shots/`; only the last 30 are kept.
+
+## Compact markup (`board_md`)
+
+The fastest way to write an answer: one line per item, converted into actions by [`tools/md.mjs`](../tools/md.mjs), stacked top to bottom, in columns.
+
+| Line | Becomes |
+|---|---|
+| `# Heading` / `## Subheading` | text, size 40 yellow / 32 orange |
+| plain text with `$inline$` LaTeX | text, size 28; consecutive lines form one block |
+| `$$ … $$` (may span lines) | display formula, size 32 |
+| `! result` | green, size 32 |
+| `> note` | small grey note |
+| `[red] …` | that line in another colour |
+| `\| a \| b \|` lines | a table (a `\|---\|` line is skipped) |
+| `graph: y = x^2; a = 1 \| x 0..3 \| y -1..9 \| xl t in s \| yl x in m \| eq \| pi \| panel \| title T \| w 500 \| h 350` | a coordinate system; rows separated by `;` ([graphs.md](graphs.md)); `panel` opens the sliders |
+| `---` | start a new column to the right of the previous one |
+
+The first item reserves free space for the whole (estimated) answer, and a final `show` with `if_needed` moves the view only if the answer doesn't fit. The MCP tool returns a short result: the group, each item's `id` and `bbox`, and only problems (`latex_error`, `overlaps`, graph row errors and computed values).
+
+## Animations don't block
+
+Drawing animations and camera moves run in a queue in the app. A call returns as soon as its items are placed (about 0.1 s), while the student watches them being written one after another. `look` and screenshots wait until the queue is done. Esc skips the rest.
 
 ## Coordinates
 
@@ -83,14 +106,14 @@ Colours: `white`, `yellow`, `orange`, `red`, `pink`, `purple`, `blue`, `cyan`, `
 | `graph` | `expressions` (rows, see [graphs.md](graphs.md)), position, `width` (640), `height` (440), the settings from graphs.md | `id`, `bbox`, and for each row its `kind`, `value` and `error` |
 | `graph_update` | `id`, `add`, `set` (`[{index, text, color, hidden, label, slider}]`), `remove` (indexes), view and settings fields, `fit`, `open_panel`, `animate` (`{variable, from, to, duration_ms}`) | as for `graph` |
 | `edit_item` | `id`, any of `text`, `rows`, `color`, `size`, `max_width`, `x`, `y`, `width`, `height` | `id`, `bbox` |
-| `show` | `ids`, or a region `x y width height`, `padding` | the new view |
+| `show` | `ids`, or a region `x y width height`, `padding`, `if_needed` (only move if not all in view, never zoom in) | |
 | `point` | `x y` (a glowing dot) or a region `x y width height` (circled) | |
 | `look` | region `x y width height`: moves the view there and returns a screenshot | `screenshot` path |
 | `erase` | `ids` and/or `groups` | erased ids |
 | `move_items` | `ids` and/or `groups`, `dx`, `dy` | moved ids |
 | `undo_answer` | (nothing) | the group that was undone |
 
-Position means `x` and `y` (the top-left corner), **nothing** (the item is placed automatically in free space in the user's view, below the item drawn last, or else the first free spot scanning the view), or a **placement**: `below`, `right_of`, `above` or `left_of` an item id, with an optional `gap` (default 40). For `below` and `right_of`, an explicit `x` or `y` overrides the alignment.
+Position means `x` and `y` (the top-left corner), **nothing** (the item is placed automatically in free space in the user's view, below the item drawn last, or else the first free spot scanning the view), or a **placement**: `below`, `right_of`, `above` or `left_of` an item id (or a list of ids: their combined box, e.g. a whole column), with an optional `gap` (default 40). For `below` and `right_of`, an explicit `x` or `y` overrides the alignment. With automatic placement, `reserve: {w, h}` makes the free spot big enough for more items to follow (`board_md` uses it).
 
 The schemas with every field are in [`src/main/tools.js`](../src/main/tools.js).
 

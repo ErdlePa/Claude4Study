@@ -22,6 +22,7 @@ Use it to **study** (Claude explains) or to **teach** (you tutor someone, and Cl
 The app is only the board. All conversation happens in Claude Code, so it works with your existing Claude subscription and in whatever language you write. When you open Claude Code in this folder, it picks up three things:
 
 - the **whiteboard MCP server** ([.mcp.json](.mcp.json), [tools/mcp-server.mjs](tools/mcp-server.mjs)), which gives Claude the board tools (`board_do`, `graph`, `write`, `board_screenshot`, …) directly
+- **compact answers** (`board_md`, [tools/md.mjs](tools/md.mjs)): Claude writes a whole answer as a few lines of markdown-like text (headings, formulas, results, tables, graphs, columns), which the board lays out and animates while Claude carries on
 - the **whiteboard skill** ([.claude/skills/whiteboard](.claude/skills/whiteboard/SKILL.md)), with a fast workflow and recipes for formulas, derivations, graphs with sliders and diagrams
 - [CLAUDE.md](CLAUDE.md), the project instructions, and [.claude/settings.json](.claude/settings.json), which allows the board tools so Claude doesn't ask before every drawing, and adds a short board state to each of your messages (a prompt hook, [tools/prompt-hook.mjs](tools/prompt-hook.mjs)), so Claude can start drawing at once
 

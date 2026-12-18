@@ -1,0 +1,167 @@
+// A compact way to write a whole answer: a few lines of markdown-like text become
+// board actions (write, table, graph), laid out top to bottom, in columns.
+// Needs far fewer tokens than JSON actions, so answers come faster.
+//
+//   # Heading                      big, yellow
+//   ## Subheading                  medium, orange
+//   plain lines                    text (consecutive lines form one block); $inline$ LaTeX
+//   $$ ... $$                      display formula (may span lines)
+//   ! result                       highlighted result (green, larger)
+//   > note                         small grey note
+//   [red] ...                      colour for that block (before any of the above)
+//   | a | b |                      table (consecutive lines; a |---| line is skipped)
+//   graph: y = x^2; a = 1 | x 0..3 | y -1..9 | xl t in s | yl x in m | eq | pi | panel | title T | w 500 | h 350
+//   ---                            start a new column to the right
+import { evaluate } from "mathjs";
+
+const STYLE = {
+  h1: { size: 40, color: "yellow", gap: 44 },
+  h2: { size: 32, color: "orange", gap: 36 },
+  text: { size: 28, gap: 22 },
+  math: { size: 32, gap: 26 },
+  result: { size: 32, color: "green", gap: 28 },
+  note: { size: 22, color: "gray", gap: 18 },
+  table: { size: 24, gap: 36 },
+  graph: { gap: 40 },
+};
+
+const num = (s) => {
+  const v = evaluate(s.trim().replace(/π/g, "pi"));
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`Not a number: ${s}`);
+  return +v.toPrecision(12);
+};
+
+function graphInput(spec) {
+  const [rows, ...opts] = spec.split("|");
+  const input = { expressions: rows.split(";").map((r) => r.trim()).filter(Boolean) };
+  let panel = false;
+  for (const o of opts.map((s) => s.trim()).filter(Boolean)) {
+    const [k, ...rest] = o.split(/\s+/);
+    const v = rest.join(" ");
+    const range = () => v.split("..").map(num);
+    if (k === "x") [input.x_min, input.x_max] = range();
+    else if (k === "y") [input.y_min, input.y_max] = range();
+    else if (k === "xl") input.x_label = v;
+    else if (k === "yl") input.y_label = v;
+    else if (k === "title") input.title = v;
+    else if (k === "w") input.width = num(v);
+    else if (k === "h") input.height = num(v);
+    else if (k === "eq") input.equal_axes = true;
+    else if (k === "pi") input.x_pi = true;
+    else if (k === "nogrid") input.grid = false;
+    else if (k === "panel") panel = true;
+    else throw new Error(`Unknown graph option "${k}" (x, y, xl, yl, title, w, h, eq, pi, nogrid, panel)`);
+  }
+  return { input, panel };
+}
+
+const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+
+// Rough size of a block in world units, to reserve room for the whole answer.
+function estimate(b, input) {
+  if (b.kind === "graph") return { w: input.width ?? 640, h: input.height ?? 440 };
+  const size = input.size ?? 28;
+  if (b.kind === "table") {
+    const cols = Math.max(...b.rows.map((r) => r.length));
+    const longest = Math.max(...b.rows.flat().map((c) => c.replace(/\\[a-zA-Z]+|[{}$^_]/g, "").length));
+    return { w: cols * (longest * size * 0.6 + 40), h: b.rows.length * size * 2.2 };
+  }
+  const lines = b.text.split("\n");
+  const longest = Math.max(...lines.map((l) => l.replace(/\\[a-zA-Z]+|[{}$^_]/g, "").length));
+  const tall = /\\frac|\\int|\\sum|\$\$/.test(b.text) ? 2.2 : 1.5;
+  return { w: Math.min(900, longest * size * 0.55), h: lines.length * size * tall };
+}
+
+// Returns { actions, warnings }.
+export function mdToActions(md) {
+  const lines = md.replace(/\r/g, "").split("\n");
+  const blocks = []; // { kind, text|rows|graph, color, column }
+  let column = 0;
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    if (!line.trim()) continue;
+    if (/^\s*-{3,}\s*$/.test(line)) { column++; continue; }
+    let color;
+    const c = /^\s*\[([#\w]+)\]\s*/.exec(line);
+    if (c) { color = c[1]; line = line.slice(c[0].length); }
+    const t = line.trim();
+    const push = (b) => blocks.push({ ...b, color: color ?? b.color, column });
+    if (t.startsWith("## ")) push({ kind: "h2", text: t.slice(3) });
+    else if (t.startsWith("# ")) push({ kind: "h1", text: t.slice(2) });
+    else if (t.startsWith("! ")) push({ kind: "result", text: t.slice(2) });
+    else if (t.startsWith("> ")) push({ kind: "note", text: t.slice(2) });
+    else if (/^graph\s*:/i.test(t)) push({ kind: "graph", spec: t.replace(/^graph\s*:/i, "") });
+    else if (t.startsWith("$$")) {
+      let tex = t;
+      while (!(tex.length > 2 && tex.endsWith("$$")) && i + 1 < lines.length) tex += "\n" + lines[++i].trim();
+      push({ kind: "math", text: tex.replace(/\n/g, " ") });
+    } else if (t.startsWith("|")) {
+      const rows = [cells(t)];
+      while (i + 1 < lines.length && lines[i + 1].trim().startsWith("|")) {
+        const r = lines[++i].trim();
+        if (!/^\|[\s:|-]+\|?$/.test(r)) rows.push(cells(r));
+      }
+      push({ kind: "table", rows });
+    } else {
+      // plain text: join with the following plain lines
+      let text = t;
+      while (i + 1 < lines.length && lines[i + 1].trim() && !/^\s*(#|!|>|\||\$\$|-{3,}|\[[#\w]+\]|graph\s*:)/i.test(lines[i + 1])) text += "\n" + lines[++i].trim();
+      push({ kind: "text", text });
+    }
+  }
+
+  const actions = [];
+  const warnings = [];
+  const columns = []; // names per column
+  const sizes = []; // estimated size per column
+  let prev = null;
+  blocks.forEach((b, n) => {
+    const name = `md${n}`;
+    const style = STYLE[b.kind];
+    const input = {};
+    let tool = "write";
+    if (b.kind === "graph") {
+      tool = "graph";
+      try {
+        const g = graphInput(b.spec);
+        Object.assign(input, g.input);
+        if (g.panel) b.panel = true;
+      } catch (e) {
+        warnings.push(`graph: ${e.message}`);
+        return;
+      }
+    } else if (b.kind === "table") {
+      tool = "table";
+      input.rows = b.rows;
+      input.size = style.size;
+    } else {
+      input.text = b.text;
+      input.size = style.size;
+    }
+    if (b.color ?? style.color) input.color = b.color ?? style.color;
+    // Layout: below the previous item of the same column; a new column goes to the
+    // right of the whole previous column, level with its top.
+    const col = (columns[b.column] ??= []);
+    if (col.length) Object.assign(input, { below: `@${col.at(-1)}`, gap: style.gap });
+    else if (prev !== null) {
+      const left = columns.slice(0, b.column).reverse().find((c) => c?.length);
+      if (left) Object.assign(input, { right_of: left.map((x) => `@${x}`), gap: 60 });
+    }
+    col.push(name);
+    prev = name;
+    const e = estimate(b, input);
+    (sizes[b.column] ??= { w: 0, h: 0 });
+    sizes[b.column].w = Math.max(sizes[b.column].w, e.w);
+    sizes[b.column].h += e.h + (style.gap ?? 40);
+    actions.push({ tool, name, input });
+    if (b.panel) actions.push({ tool: "graph_update", input: { id: `@${name}`, open_panel: true } });
+  });
+  // The first item looks for free space big enough for the whole answer.
+  const filled = sizes.filter(Boolean);
+  if (actions.length > 1 && filled.length) {
+    actions[0].input.reserve = { w: Math.round(filled.reduce((s, c) => s + c.w, 0) + 60 * (filled.length - 1)), h: Math.round(Math.max(...filled.map((c) => c.h))) };
+  }
+  // Finally make sure the whole answer is in view (only moves if it isn't).
+  if (actions.length > 1) actions.push({ tool: "show", input: { ids: columns.flat().map((x) => `@${x}`), if_needed: true } });
+  return { actions, warnings };
+}

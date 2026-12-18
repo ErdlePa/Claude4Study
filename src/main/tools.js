@@ -14,11 +14,12 @@ const region = {
 
 // Position of a new item: x/y, relative to an existing item, or (with neither)
 // automatically in free space in the user's view, next to what you drew last.
+const anchor = (d) => ({ anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: `${d}. Several ids: their combined box.` });
 const placement = {
-  below: { type: "string", description: "Id of an item: put this one below it (left edges aligned unless x is given)" },
-  right_of: { type: "string", description: "Id of an item: put this one to its right (top edges aligned unless y is given)" },
-  above: { type: "string", description: "Id of an item: put this one above it" },
-  left_of: { type: "string", description: "Id of an item: put this one to its left" },
+  below: anchor("Id of an item: put this one below it (left edges aligned unless x is given)"),
+  right_of: anchor("Id of an item: put this one to its right (top edges aligned unless y is given)"),
+  above: anchor("Id of an item: put this one above it"),
+  left_of: anchor("Id of an item: put this one to its left"),
   gap: { type: "number", description: "Distance to that item in world units. Default 40." },
 };
 const PLACED = ["below", "right_of", "above", "left_of"];
@@ -196,6 +197,7 @@ const TOOLS = [
         ...region,
         ids: { type: "array", items: { type: "string" } },
         padding: { type: "number", description: "Extra margin in world units. Default 80." },
+        if_needed: { type: "boolean", description: "Only move the view if the items are not all in view yet, and never zoom in" },
       },
     },
   },

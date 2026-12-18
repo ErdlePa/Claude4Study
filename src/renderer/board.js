@@ -622,10 +622,15 @@
       return g;
     }
 
+    // Play the drawing animation of an item that is already on the board.
+    animateItem(id) {
+      const node = this.els.get(id), it = this.items.get(id);
+      return node && it ? this.#animateIn(node, it) : Promise.resolve();
+    }
     async #animateIn(node, it) {
       if (it.type === "text" || it.type === "table") {
         const div = node.firstChild;
-        const dur = Math.min(2200, 250 + it.text.length * 22);
+        const dur = Math.min(1100, 200 + it.text.length * 10);
         div.style.setProperty("--dur", `${dur}ms`);
         div.classList.add("reveal");
         await sleep(dur);
@@ -639,7 +644,7 @@
           let len = 0;
           try { len = p.getTotalLength(); } catch {}
           if (!len || len > 50000) continue;
-          const dur = Math.min(1400, 300 + len * 0.8);
+          const dur = Math.min(900, 250 + len * 0.5);
           maxDur = Math.max(maxDur, dur);
           p.animate([{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len }, { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 }], { duration: dur, easing: "ease-in-out" });
         }
@@ -654,7 +659,7 @@
         let len = 0;
         try { len = p.getTotalLength(); } catch {}
         if (!len) continue;
-        const dur = Math.min(1600, 200 + len * 1.2);
+        const dur = Math.min(900, 150 + len * 0.8);
         maxDur = Math.max(maxDur, dur);
         p.style.strokeDasharray = `${len} ${len}`;
         p.style.strokeDashoffset = `${len}`;

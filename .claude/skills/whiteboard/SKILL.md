@@ -10,7 +10,19 @@ The whiteboard tools come from the `whiteboard` MCP server (`mcp__whiteboard__*`
 ## The fastest path
 
 1. **The board state** (`mode`, the user's view, a free spot, what is in view, new or selected) usually arrives with the user's message, added by the project's prompt hook ("Claude4Study whiteboard is open …"). Then don't call `board_state`. Call it only when that note is missing or you need `full: true`.
-2. **One `board_do` call per answer**, containing every action. Leave out `x`/`y`: items are then placed automatically in free space in the user's view, each one below the item you drew last. Use `below` / `right_of` (an item id) for explicit layout and `show` at the end.
+2. **One `board_md` call per answer** (compact markup, the fewest tokens; it lays out, places and animates everything and returns at once):
+   ```
+   # Free fall
+   Newton with gravity only:
+   $m\ddot{x} = -mg \Rightarrow \dot{x}(t) = v_0 - gt$
+   ! $x(t) = x_0 + v_0 t - \tfrac12 g t^2$
+   > air resistance neglected
+   | $t$ in s | $x$ in m |
+   | 0 | 10 |
+   ---
+   graph: x(t) = x_0 + v_0 t - g t^2/2; x_0 = 10; v_0 = 5; g = 9.81 | x 0..2.5 | xl t in s | yl x in m | panel
+   ```
+   `#`/`##` headings, plain lines (consecutive lines = one block), `$$…$$`, `!` result, `>` note, `[red]` colour prefix, `|` tables, `graph:` rows separated by `;` with options `x a..b`, `y a..b`, `xl`, `yl`, `title`, `w`, `h`, `eq`, `pi`, `nogrid`, `panel`; `---` starts a column to the right. Use `board_do` for anything else (arrows, shapes, paths, `graph_update`, `edit_item`); there, leave out `x`/`y` for automatic placement or use `below` / `right_of`.
 3. **Check numbers** with `board_calc` (or the values that `graph` returns) before writing them. Never draw curves by hand: use `graph`.
 4. **Read the results instead of looking.** A result with `latex_error` means the formula did not render: fix it with `edit_item`. `overlaps: [ids]` means the item covers others: `move_items` it (or them). Take a screenshot (`board_screenshot`) only when the user refers to their handwriting or a sketch's look matters. The image comes back directly.
 

@@ -7,6 +7,7 @@ import fs from "fs";
 import { createRequire } from "module";
 import { call } from "./client.mjs";
 import { calc } from "./calc.mjs";
+import { mdToActions } from "./md.mjs";
 
 const require = createRequire(import.meta.url);
 const { TOOLS } = require("../src/main/tools.js");
@@ -24,6 +25,21 @@ const BOARD_TOOLS = TOOLS.map((t) => ({
 }));
 
 const EXTRA_TOOLS = [
+  {
+    name: "board_md",
+    description:
+      "FASTEST way to answer: write a whole answer as a few lines of compact markup; it is laid out top to bottom in the user's view. " +
+      "Lines: '# Heading' (yellow), '## Sub' (orange), plain text with $inline$ LaTeX (consecutive lines = one block), '$$ display $$', " +
+      "'! result' (green, larger), '> note' (small grey), '[red] ...' (colour for that line), '| a | b |' table rows, " +
+      "'graph: y = x^2; a = 1 | x 0..3 | y -1..9 | xl t in s | yl x in m | eq | pi | panel | title T | w 500 | h 350' " +
+      "(rows separated by ';', graph syntax as in the graph tool; panel opens the sliders for the user), '---' starts a new column to the right. " +
+      "Returns the group, each item's id and bbox, and problems (latex_error, overlaps, graph row errors).",
+    inputSchema: {
+      type: "object",
+      properties: { md: { type: "string" }, ...fastProp },
+      required: ["md"],
+    },
+  },
   {
     name: "board_do",
     description:
@@ -121,6 +137,26 @@ async function runTool(name, args = {}) {
     return { ...results[0], group };
   }
   switch (name) {
+    case "board_md": {
+      const { actions, warnings } = mdToActions(args.md ?? "");
+      const out = await call("POST", "/actions", { actions, fast: !!args.fast });
+      // Short answer: what was drawn, and anything that needs fixing.
+      const seen = new Set();
+      const items = [];
+      for (const { tool, name, ...r } of out.results) {
+        if (r.error) { items.push({ tool, error: r.error }); continue; }
+        if (!r.id || seen.has(r.id)) continue; // show, open_panel: nothing new to report
+        seen.add(r.id);
+        delete r.view;
+        if (r.expressions) {
+          const notable = r.expressions.filter((e) => e.error || (e.value !== undefined && e.kind !== "define_var"));
+          delete r.expressions;
+          if (notable.length) r.rows = notable.map((e) => `${e.text}${e.error ? ` ⚠ ${e.error}` : ` = ${e.value}`}`);
+        }
+        items.push(r);
+      }
+      return { group: out.group, items, ...(warnings.length ? { warnings } : {}) };
+    }
     case "board_do":
       return call("POST", "/actions", { actions: args.actions ?? [], fast: !!args.fast });
     case "board_state":
@@ -160,8 +196,9 @@ async function handle(msg) {
             capabilities: { tools: {} },
             serverInfo: { name: "claude4study-whiteboard", version: "1.0.0" },
             instructions:
-              "Tools for the Claude4Study whiteboard (the app must be running: npm start). Check board_state (mode: study/teach) first, " +
-              "use board_do for a whole answer, and graph for every plot. Items without x/y are placed in free space automatically.",
+              "Tools for the Claude4Study whiteboard (the app must be running: npm start). Answer fast: the board state (mode study/teach) " +
+              "usually comes with the user's message; otherwise board_state. Write a whole answer with one board_md call (compact markup); " +
+              "use board_do or the single tools only for sketches, arrows and changes. Use graph rows for every plot. Results report latex_error and overlaps.",
           },
         });
       case "ping":
