@@ -46,7 +46,7 @@ const EXTRA_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        md: { type: "string" },
+        md: { type: "string", description: "The whole answer in the markup above (this field is named md)" },
         replace: { type: "string", description: "Group id of an earlier answer to replace in place" },
         append: { type: "string", description: "Group id of an earlier answer to continue below" },
         ...fastProp,
@@ -164,7 +164,11 @@ async function runTool(name, args = {}) {
   }
   switch (name) {
     case "board_md": {
-      const { actions, warnings } = mdToActions(args.md ?? "", { replace: args.replace, append: args.append });
+      // The markup goes in "md"; take a near-miss name too instead of silently drawing nothing.
+      const md = [args.md, args.markdown, args.text, args.content].find((v) => typeof v === "string" && v.trim());
+      if (!md) return { error: `board_md: nothing to draw: give the answer's markup in "md" (got ${Object.keys(args).join(", ") || "no fields"})` };
+      const { actions, warnings } = mdToActions(md, { replace: args.replace, append: args.append });
+      if (!actions.length) return { error: "board_md: the markup produced nothing to draw" };
       const out = await call("POST", "/actions", { actions, fast: !!args.fast });
       // Short answer: what was drawn, and anything that needs fixing.
       const seen = new Set();
