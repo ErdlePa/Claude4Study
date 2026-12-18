@@ -16,6 +16,8 @@ function claudeCommand() {
   return fs.existsSync(exe) ? { cmd: exe, shell: false } : { cmd: "claude", shell: process.platform === "win32" };
 }
 
+const needsLoginText = (t) => /logged in|not logged|please run .*login|invalid api key|authentication/i.test(String(t || ""));
+
 function startClaude({ send }) {
   let proc = null;
   let buf = "";
@@ -64,7 +66,7 @@ function startClaude({ send }) {
       if (proc === mine) proc = null;
       if (busy) {
         busy = false;
-        emit({ type: "error", text: err.trim() || `Claude wurde beendet (Code ${code}).` });
+        emit(needsLoginText(err) ? { type: "login", text: err.trim() } : { type: "error", text: err.trim() || `Claude wurde beendet (Code ${code}).` });
         emit({ type: "done" });
       }
     });
@@ -88,7 +90,7 @@ function startClaude({ send }) {
       busy = false;
       if (!streamed && !m.is_error && m.result) emit({ type: "text", text: m.result });
       streamed = false;
-      if (m.is_error) emit({ type: "error", text: m.result || "Fehler" });
+      if (m.is_error) emit(needsLoginText(m.result) ? { type: "login", text: m.result } : { type: "error", text: m.result || "Fehler" });
       emit({ type: "done" });
     }
   }
@@ -122,4 +124,4 @@ function startClaude({ send }) {
   };
 }
 
-module.exports = { startClaude };
+module.exports = { startClaude, claudeCommand };

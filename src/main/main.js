@@ -16,6 +16,7 @@ const { startControlServer } = require("./control");
 const { BoardStore } = require("./boards");
 const { startClaude } = require("./claude");
 const { startRemote } = require("./remote");
+const auth = require("./auth");
 
 let win = null;
 let store = null;
@@ -146,6 +147,12 @@ ipcMain.on("board-interrupt", () => {
 ipcMain.on("chat-ask", (_e, text) => claude?.ask(String(text)));
 ipcMain.on("chat-stop", () => claude?.stop());
 ipcMain.on("remote-toggle", () => remote?.toggle());
+ipcMain.on("chat-login", async () => {
+  const send = (m) => win?.webContents.send("auth-event", m);
+  send({ state: "start" });
+  const ok = await auth.login((t) => t && send({ state: "output", text: t }));
+  send({ state: ok ? "done" : "failed" });
+});
 ipcMain.on("chat-new", () => claude?.newSession());
 
 app.whenReady().then(() => {
@@ -153,6 +160,8 @@ app.whenReady().then(() => {
   claude = startClaude({ send: (m) => win?.webContents.send("chat-event", m) });
   store = new BoardStore(path.join(app.getPath("userData"), "boards"), { trash: (f) => shell.trashItem(f) });
   createWindow();
+  // Not signed in yet: offer the sign-in right away.
+  auth.status().then((ok) => { if (!ok) win?.webContents.once("did-finish-load", () => win.webContents.send("chat-event", { type: "login" })); if (!ok && !win.webContents.isLoading()) win.webContents.send("chat-event", { type: "login" }); });
   stopControl = startControlServer({
     userDataDir: app.getPath("userData"),
     getWin: () => win,

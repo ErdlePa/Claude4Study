@@ -4,8 +4,7 @@
 // settings and prompt hook, and draw on the board that is open in the app.
 const { spawn } = require("child_process");
 const path = require("path");
-const fs = require("fs");
-const os = require("os");
+const { claudeCommand } = require("./claude");
 
 const PROJECT_DIR = path.join(__dirname, "..", "..");
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
@@ -16,11 +15,8 @@ function startRemote({ send }) {
 
   function start() {
     if (proc) return;
-    const exe = path.join(os.homedir(), ".local", "bin", process.platform === "win32" ? "claude.exe" : "claude");
-    const have = fs.existsSync(exe);
-    proc = spawn(have ? exe : "claude", ["remote-control", "--name", "Claude4Study"], {
-      cwd: PROJECT_DIR, shell: !have && process.platform === "win32", windowsHide: true,
-    });
+    const { cmd, shell } = claudeCommand();
+    proc = spawn(cmd, ["remote-control", "--name", "Claude4Study"], { cwd: PROJECT_DIR, shell, windowsHide: true });
     const mine = proc;
     emit("starting", "Remote Control startet …");
     let last = "";
@@ -29,12 +25,13 @@ function startRemote({ send }) {
       if (!lines.length) return;
       last = lines.slice(-4).join("\n");
       const url = last.match(/https:\/\/\S+/);
+      if (/must be logged in|not logged in|auth login/i.test(last)) { stop(); emit("login", last); return; }
       emit("on", url ? url[0] : last);
     };
     mine.stdout.on("data", onData);
     mine.stderr.on("data", onData);
     mine.on("error", (e) => { if (proc === mine) proc = null; emit("off", e.code === "ENOENT" ? "`claude` nicht gefunden." : String(e.message)); });
-    mine.on("close", (code) => { if (proc === mine) { proc = null; emit("off", code ? `Remote Control beendet (Code ${code}).\n${last}` : ""); } });
+    mine.on("close", (code) => { if (proc === mine) { proc = null; if (!/must be logged in|not logged in|auth login/i.test(last)) emit("off", code ? `Remote Control beendet (Code ${code}).\n${last}` : ""); } });
   }
   function stop() {
     if (!proc) return;

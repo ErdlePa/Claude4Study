@@ -173,3 +173,4 @@ body.teach #board-wrap { box-shadow: inset 0 0 0 2px rgba(201,100,66,.45); }
 #chat.busy #chat-input { opacity: .6; }
 #chat-form button { background: #3a3e46; color: inherit; border: 0; border-radius: 8px; padding: 0 9px; cursor: pointer; }
 #chat-form button.on { background: #2f6b3f; }
+#chat .login-btn { margin-top: 4px; background: #3a6ea5; color: #fff; border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer; }

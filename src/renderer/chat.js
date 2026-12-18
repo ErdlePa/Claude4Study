@@ -3,7 +3,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const log = $("chat-log"), input = $("chat-input"), form = $("chat-form");
-  let current = null, busy = false;
+  let current = null, busy = false, lastAsk = "", retry = null, loginBox = null;
 
   const setBusy = (b) => {
     busy = b;
@@ -27,6 +27,7 @@
     input.value = "";
     add("me", text);
     current = null;
+    lastAsk = text;
     setBusy(true);
     window.api.chatAsk(text);
   };
@@ -35,7 +36,33 @@
   for (const ev of ["wheel", "pointerdown", "keydown"]) $("chat").addEventListener(ev, (e) => e.stopPropagation());
 
   $("chat-remote").onclick = () => window.api.remoteToggle();
+
+  // Not signed in: offer the claude.ai sign-in (opens the browser), then retry what failed.
+  function offerLogin(after) {
+    retry = after || retry;
+    if (loginBox) return;
+    loginBox = add("error", "Du bist bei Claude nicht angemeldet.");
+    const b = document.createElement("button");
+    b.textContent = "Mit claude.ai anmelden";
+    b.className = "login-btn";
+    b.onclick = () => { b.disabled = true; window.api.chatLogin(); };
+    loginBox.appendChild(document.createElement("br"));
+    loginBox.appendChild(b);
+  }
+  window.api.onAuthEvent((m) => {
+    if (m.state === "start") add("tool", "Anmeldung im Browser … bitte dort bestätigen.");
+    else if (m.state === "output" && /https?:\/\//.test(m.text)) add("tool", m.text);
+    else if (m.state === "failed") { add("error", "Anmeldung fehlgeschlagen."); loginBox?.remove(); loginBox = null; offerLogin(); }
+    else if (m.state === "done") {
+      loginBox?.remove(); loginBox = null;
+      add("tool", "Angemeldet.");
+      const r = retry; retry = null;
+      if (r === "remote") window.api.remoteToggle();
+      else if (r === "chat" && lastAsk) { setBusy(true); window.api.chatAsk(lastAsk); }
+    }
+  });
   window.api.onRemoteEvent((m) => {
+    if (m.state === "login") { offerLogin("remote"); return; }
     $("chat-remote").classList.toggle("on", m.state !== "off");
     if (m.text) add("tool", "📡 " + m.text);
   });
@@ -49,7 +76,8 @@
     } else if (m.type === "tool") {
       current = null;
       add("tool", "✎ " + m.name.replace(/^mcp__whiteboard__/, ""));
-    } else if (m.type === "error") add("error", m.text);
+    } else if (m.type === "login") { setBusy(false); offerLogin(lastAsk ? "chat" : retry); }
+    else if (m.type === "error") add("error", m.text);
     else if (m.type === "done") { setBusy(false); current = null; }
   });
 })();
