@@ -22,7 +22,7 @@ const placement = {
   left_of: anchor("Id of an item: put this one to its left"),
   gap: { type: "number", description: "Distance to that item in world units. Default 40." },
   at_group: { type: "string", description: "Group id (e.g. \"g4\") of an answer: put this item at that answer's top-left corner, also if it was just erased (to redraw an answer in place)" },
-  step: { type: "number", description: "Reveal step (1, 2, …): the item stays hidden until the user clicks Next (or presses N), step by step" },
+  step: { type: "number", description: "Reveal step (1, 2, …): the item stays hidden until the user clicks Weiter (or presses N), step by step" },
 };
 const PLACED = ["below", "right_of", "above", "left_of", "at_group"];
 
@@ -348,8 +348,8 @@ const TOOLS = [
   },
   {
     name: "reveal",
-    description: "Reveal hidden steps (items drawn with step): the next one (like the user's Next button), all, or none (hide them again from step 1).",
-    input_schema: { type: "object", properties: { which: { type: "string", enum: ["next", "all", "reset"] } } },
+    description: "Reveal hidden steps (items drawn with step): the next one (like the user's Weiter button), back (hide the last shown step again), all, reset (hide them again from step 1), or done (once all are shown: end the step mode, the controls disappear).",
+    input_schema: { type: "object", properties: { which: { type: "string", enum: ["next", "back", "all", "reset", "done"] } } },
   },
   {
     name: "copy_items",

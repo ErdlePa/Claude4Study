@@ -633,43 +633,106 @@
   }
 
   // ---------------- step-by-step reveal ----------------
-  const revealBtn = document.createElement("button");
-  revealBtn.id = "reveal-next";
-  revealBtn.className = "hidden";
-  revealBtn.title = "Show the next step (N)";
-  revealBtn.onclick = () => reveal("next");
-  $("board-wrap").appendChild(revealBtn);
+  // A bar at the bottom while an answer has steps (items drawn with step):
+  // ◀ hides the last shown step again, Weiter ▶ shows the next one, 🎥 lets the camera
+  // follow the step, and once all are shown ✓ ends it (the steps become plain items).
+  const revealBar = document.createElement("div");
+  revealBar.id = "reveal-bar";
+  revealBar.className = "hidden";
+  const rbtn = (cls, title, onclick) => { const b = document.createElement("button"); b.className = cls; b.title = title; b.onclick = onclick; revealBar.appendChild(b); return b; };
+  const backBtn = rbtn("rv-back", "Einen Schritt zurück (B)", () => reveal("back"));
+  const nextBtn = rbtn("rv-next", "Nächster Schritt (N)", () => reveal("next"));
+  const doneBtn = rbtn("rv-done", "Fertig: Weiter/Zurück ausblenden", () => reveal("done"));
+  const camBtn = rbtn("rv-cam", "Kamera fährt mit", () => {
+    follow = !follow;
+    try { localStorage.setItem("reveal-follow", follow ? "1" : "0"); } catch {}
+    syncReveal();
+  });
+  let follow = localStorage.getItem("reveal-follow") !== "0";
+  revealBar.addEventListener("pointerdown", (e) => e.stopPropagation());
+  $("board-wrap").appendChild(revealBar);
+
+  const stepKey = (it) => [+(/^g(\d+)$/.exec(it.group ?? "")?.[1] ?? 0), it.step];
+  const byKey = (a, b) => a[0] - b[0] || a[1] - b[1];
+  const sameKey = (k) => (it) => { const j = stepKey(it); return j[0] === k[0] && j[1] === k[1]; };
+  const stepped = () => [...board.items.values()].filter((it) => it.step);
   function syncReveal() {
-    const n = [...board.items.values()].filter((it) => it.pending).length;
-    revealBtn.classList.toggle("hidden", !n);
-    const steps = new Set([...board.items.values()].filter((it) => it.pending).map((it) => `${it.group}:${it.step}`)).size;
-    revealBtn.textContent = `Next ▶ (${steps})`;
+    const all = stepped();
+    const hidden = all.filter((it) => it.pending);
+    const shown = all.filter((it) => !it.pending);
+    revealBar.classList.toggle("hidden", !all.length);
+    const left = new Set(hidden.map((it) => stepKey(it).join(":"))).size;
+    nextBtn.textContent = `Weiter ▶ (${left})`;
+    nextBtn.classList.toggle("hidden", !left);
+    doneBtn.textContent = "✓ Fertig";
+    doneBtn.classList.toggle("hidden", !!left);
+    backBtn.textContent = "◀";
+    backBtn.disabled = !shown.length;
+    camBtn.textContent = "🎥";
+    camBtn.classList.toggle("on", follow);
+    camBtn.title = follow ? "Kamera fährt mit (an)" : "Kamera fährt mit (aus)";
+  }
+  // The camera goes to a step: centred at the current zoom, zoomed out only if it doesn't fit.
+  function showStep(ids) {
+    if (!follow || !ids.length) return;
+    const boxes = ids.map((id) => board.items.get(id)?.bbox).filter(Boolean);
+    if (!boxes.length) return;
+    const b = boxes.reduce((u, x) => union(u, x));
+    const v = board.viewRect(), m = 60 / board.cam.z;
+    if (b.w + 2 * m <= v.w && b.h + 2 * m <= v.h) {
+      const z = board.cam.z, { w, h } = board.viewSize;
+      return board.animateCamera({ z, x: b.x + b.w / 2 - w / 2 / z, y: b.y + b.h / 2 - h / 2 / z }, 450);
+    }
+    return board.showRect(b, 60, 500);
   }
   function reveal(which) {
-    const pending = [...board.items.values()].filter((it) => it.pending);
+    const all = stepped();
+    const pending = all.filter((it) => it.pending);
+    const shown = all.filter((it) => !it.pending);
     let ids = [];
     if (which === "reset") {
-      for (const it of board.items.values()) if (it.step && !it.pending) board.updateItem(it.id, { pending: true }, { record: false, by: "claude" });
+      for (const it of shown) board.updateItem(it.id, { pending: true }, { record: false, by: "claude" });
       syncReveal();
       return [];
     }
+    if (which === "done") {
+      // only once everything is shown: the steps become ordinary items
+      if (pending.length) return [];
+      for (const it of shown) board.updateItem(it.id, { step: undefined }, { record: false, by: "claude" });
+      syncReveal();
+      return shown.map((it) => it.id);
+    }
+    if (which === "back") {
+      if (!shown.length) return [];
+      const last = shown.map(stepKey).sort(byKey).at(-1);
+      ids = shown.filter(sameKey(last)).map((it) => it.id);
+      for (const id of ids) board.updateItem(id, { pending: true }, { record: false, by: "claude" });
+      // the camera goes back to the step that is now the last one shown
+      const rest = shown.filter((it) => !ids.includes(it.id));
+      if (rest.length) {
+        const prev = rest.map(stepKey).sort(byKey).at(-1);
+        queueVisual(() => showStep(rest.filter(sameKey(prev)).map((it) => it.id)));
+      }
+      syncReveal();
+      return ids;
+    }
     if (which === "all") ids = pending.map((it) => it.id);
-    else if (pending.length) {
-      const key = (it) => [+(/^g(\d+)$/.exec(it.group ?? "")?.[1] ?? 0), it.step];
-      const [g0, s0] = pending.map(key).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0];
-      ids = pending.filter((it) => { const [g, s] = key(it); return g === g0 && s === s0; }).map((it) => it.id);
-    }
-    for (const id of ids) {
-      board.updateItem(id, { pending: undefined }, { record: false, by: "claude" });
-      const it = board.items.get(id);
-      queueVisual(async () => { if (!board.items.has(id)) return; await board.ensureVisible(it.bbox); await board.animateItem(id); });
-    }
+    else if (pending.length) ids = pending.filter(sameKey(pending.map(stepKey).sort(byKey)[0])).map((it) => it.id);
+    for (const id of ids) board.updateItem(id, { pending: undefined }, { record: false, by: "claude" });
+    if (ids.length) queueVisual(async () => {
+      const live = ids.filter((id) => board.items.has(id));
+      if (follow) await showStep(live);
+      else for (const id of live) await board.ensureVisible(board.items.get(id).bbox);
+      for (const id of live) await board.animateItem(id);
+    });
     syncReveal();
     return ids;
   }
   window.addEventListener("keydown", (e) => {
-    if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key.toLowerCase() === "n" && !revealBtn.classList.contains("hidden")) { e.preventDefault(); reveal("next"); }
+    if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey || revealBar.classList.contains("hidden")) return;
+    const k = e.key.toLowerCase();
+    if (k === "n" && !nextBtn.classList.contains("hidden")) { e.preventDefault(); reveal("next"); }
+    else if (k === "b" && !backBtn.disabled) { e.preventDefault(); reveal("back"); }
   });
   board.onLoaded = syncReveal;
 
