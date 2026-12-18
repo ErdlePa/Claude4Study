@@ -576,7 +576,7 @@
         queueVisual(async () => {
           await board.ensureVisible(r);
           board.laser(input);
-          await sleep(action.fast ? 100 : 350);
+          await sleep(action.fast ? 80 : 200);
         });
         return { ok: true };
       }

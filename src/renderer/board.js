@@ -200,7 +200,7 @@
     showRect(rect, padding = 80, ms) {
       const target = this.cameraFor(rect, padding);
       const dist = Math.hypot(target.x - this.cam.x, target.y - this.cam.y) * this.cam.z;
-      return this.animateCamera(target, ms ?? Math.min(1400, 500 + dist / 4));
+      return this.animateCamera(target, ms ?? Math.min(900, 350 + dist / 5));
     }
     // Keep Claude's new drawing in view, unless the student is busy elsewhere.
     async ensureVisible(b) {
@@ -213,9 +213,9 @@
         // Pan only, keep zoom.
         const nx = Math.min(Math.max(v.x, b.x + b.w + m - v.w), b.x - m);
         const ny = Math.min(Math.max(v.y, b.y + b.h + m - v.h), b.y - m);
-        await this.animateCamera({ z: this.cam.z, x: nx, y: ny }, 600);
+        await this.animateCamera({ z: this.cam.z, x: nx, y: ny }, 400);
       } else {
-        await this.showRect(union(b, v), 40, 700);
+        await this.showRect(union(b, v), 40, 450);
       }
     }
     fitAll() {
@@ -663,7 +663,7 @@
     async #animateIn(node, it) {
       if (it.type === "text" || it.type === "table") {
         const div = node.firstChild;
-        const dur = Math.min(1100, 200 + it.text.length * 10);
+        const dur = Math.min(650, 120 + it.text.length * 6);
         div.style.setProperty("--dur", `${dur}ms`);
         div.classList.add("reveal");
         await sleep(dur);
@@ -672,12 +672,12 @@
       if (it.type === "graph") {
         node.classList.add("fade-in");
         const curves = [...node.querySelectorAll(".curves path")].filter((p) => !p.getAttribute("fill") || p.getAttribute("fill") === "none");
-        let maxDur = 400;
+        let maxDur = 250;
         for (const p of curves) {
           let len = 0;
           try { len = p.getTotalLength(); } catch {}
           if (!len || len > 50000) continue;
-          const dur = Math.min(900, 250 + len * 0.5);
+          const dur = Math.min(550, 150 + len * 0.3);
           maxDur = Math.max(maxDur, dur);
           p.animate([{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len }, { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 }], { duration: dur, easing: "ease-in-out" });
         }
@@ -692,7 +692,7 @@
         let len = 0;
         try { len = p.getTotalLength(); } catch {}
         if (!len) continue;
-        const dur = Math.min(900, 150 + len * 0.8);
+        const dur = Math.min(550, 100 + len * 0.5);
         maxDur = Math.max(maxDur, dur);
         p.style.strokeDasharray = `${len} ${len}`;
         p.style.strokeDashoffset = `${len}`;

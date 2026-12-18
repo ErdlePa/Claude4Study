@@ -93,6 +93,19 @@
   $("chat-new").onclick = () => { queue = []; window.api.chatNew(); log.textContent = ""; current = null; setBusy(false); };
   for (const ev of ["wheel", "pointerdown", "keydown"]) $("chat").addEventListener(ev, (e) => e.stopPropagation());
 
+  // Fast mode (remembered); the setting is sent before the process is prewarmed.
+  let fast = localStorage.getItem("chat-fast") === "1";
+  const showFast = () => $("chat-fast").classList.toggle("on", fast);
+  $("chat-fast").onclick = () => {
+    fast = !fast; showFast();
+    try { localStorage.setItem("chat-fast", fast ? "1" : "0"); } catch {}
+    window.api.chatFast(fast);
+    if (!busy) window.api.chatWarm();
+  };
+  showFast();
+  window.api.chatFast(fast);
+  window.api.chatWarm();
+
   $("chat-remote").onclick = () => window.api.remoteToggle();
 
   // Not signed in: offer the claude.ai sign-in (opens the browser), then retry what failed.
