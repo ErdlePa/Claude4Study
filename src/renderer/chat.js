@@ -4,6 +4,18 @@
   const $ = (id) => document.getElementById(id);
   const log = $("chat-log"), input = $("chat-input"), form = $("chat-form");
   let current = null, busy = false, lastAsk = "", retry = null, loginBox = null;
+  let queue = [], toolLine = null, turnMsgs = [], turnGroups = [];
+  const history = []; let histPos = 0;
+
+  // Readable names for the board tools in the chat log.
+  const TOOL_LABELS = {
+    board_md: "schreibt Antwort", board_do: "zeichnet", write: "schreibt", table: "Tabelle", graph: "Graph",
+    graph_update: "ändert Graph", diagram: "Skizze", draw_shape: "Form", draw_path: "zeichnet", edit_item: "bearbeitet",
+    show: "zeigt", point: "zeigt", look: "schaut auf die Tafel", erase: "löscht", move_items: "verschiebt",
+    undo_answer: "nimmt zurück", board_state: "liest Tafel", board_screenshot: "schaut auf die Tafel",
+    board_calc: "rechnet", boards: "Boards", Read: "liest Datei", Skill: "lädt Anleitung", ToolSearch: "lädt Werkzeuge",
+  };
+  const toolLabel = (n) => TOOL_LABELS[n.replace(/^mcp__whiteboard__/, "")] ?? n.replace(/^mcp__\w+__/, "");
 
   // Collapsed by default; the choice is remembered.
   const chat = $("chat");
@@ -22,7 +34,34 @@
     $("chat-send").classList.toggle("hidden", b);
     $("chat-stop").classList.toggle("hidden", !b);
     $("chat").classList.toggle("busy", b);
+    setStatus(b ? "denkt …" : "");
   };
+  const setStatus = (t) => { $("chat-status").textContent = t; };
+
+  // "/" or Ctrl+K opens the chat with the cursor in the input; Esc goes back to the board.
+  window.__openChat = () => { setCollapsed(false); input.focus(); };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { input.blur(); return; }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); return; }
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && history.length && !input.value.includes("\n")) {
+      e.preventDefault();
+      histPos = Math.max(0, Math.min(history.length, histPos + (e.key === "ArrowUp" ? -1 : 1)));
+      input.value = history[histPos] ?? "";
+    }
+  });
+  input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px"; });
+
+  // Items Claude draws during a turn belong to that turn's chat messages.
+  window.addEventListener("claude-group", (e) => { if (busy) turnGroups.push(e.detail); });
+  function linkTurn() {
+    if (!turnGroups.length) return;
+    const groups = turnGroups.slice();
+    for (const m of turnMsgs) {
+      m.classList.add("linked");
+      m.title = "Auf der Tafel zeigen";
+      m.onclick = () => { if (!window.getSelection().toString()) window.__showGroups?.(groups); };
+    }
+  }
   const add = (cls, text) => {
     const d = document.createElement("div");
     d.className = "msg " + cls;
@@ -36,16 +75,22 @@
   form.onsubmit = (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (!text || busy) return;
-    input.value = "";
-    add("me", text);
-    current = null;
+    if (!text) return;
+    input.value = ""; input.style.height = "auto";
+    history.push(text); histPos = history.length;
+    const m = add("me", text);
+    if (busy) { m.classList.add("queued"); m.title = "Wird nach der laufenden Antwort gesendet"; queue.push({ text, m }); return; }
+    send(text, m);
+  };
+  function send(text, m) {
+    current = null; toolLine = null;
+    turnMsgs = [m]; turnGroups = [];
     lastAsk = text;
     setBusy(true);
     window.api.chatAsk(text);
-  };
+  }
   $("chat-stop").onclick = () => window.api.chatStop();
-  $("chat-new").onclick = () => { window.api.chatNew(); log.textContent = ""; current = null; setBusy(false); };
+  $("chat-new").onclick = () => { queue = []; window.api.chatNew(); log.textContent = ""; current = null; setBusy(false); };
   for (const ev of ["wheel", "pointerdown", "keydown"]) $("chat").addEventListener(ev, (e) => e.stopPropagation());
 
   $("chat-remote").onclick = () => window.api.remoteToggle();
@@ -84,14 +129,22 @@
   window.api.onChatEvent((m) => {
     if (m.type === "turn") current = null;
     else if (m.type === "text") {
-      if (!current) current = add("claude", "");
+      if (!current) { current = add("claude", ""); turnMsgs.push(current); toolLine = null; }
       current.textContent += m.text;
       log.scrollTop = log.scrollHeight;
     } else if (m.type === "tool") {
       current = null;
-      add("tool", "✎ " + m.name.replace(/^mcp__whiteboard__/, ""));
+      const label = toolLabel(m.name);
+      setStatus(label + " …");
+      if (!toolLine) { toolLine = add("tool", "✎ " + label); toolLine.labels = [label]; }
+      else if (toolLine.labels.at(-1) !== label) { toolLine.labels.push(label); toolLine.textContent = "✎ " + toolLine.labels.join(" · "); }
     } else if (m.type === "login") { setBusy(false); offerLogin(lastAsk ? "chat" : retry); }
     else if (m.type === "error") add("error", m.text);
-    else if (m.type === "done") { setBusy(false); current = null; }
+    else if (m.type === "done") {
+      setBusy(false); current = null; toolLine = null;
+      linkTurn();
+      const next = queue.shift();
+      if (next) { next.m.classList.remove("queued"); next.m.title = ""; send(next.text, next.m); }
+    }
   });
 })();

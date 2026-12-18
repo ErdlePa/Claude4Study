@@ -182,6 +182,7 @@
     if (isTyping(e)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); board.undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") { e.preventDefault(); openBrowser(); return; }
+    if (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) { e.preventDefault(); window.__openChat?.(); return; }
     if (e.altKey && !e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); undoClaudeAnswer(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
@@ -250,8 +251,19 @@
     currentGroup = `g${board.seq.g}`;
     groupLog.push({ id: currentGroup, added: new Set(), before: new Map() });
     if (groupLog.length > 50) groupLog.shift();
+    window.dispatchEvent(new CustomEvent("claude-group", { detail: currentGroup }));
     return currentGroup;
   }
+  // Chat: a click on an answer shows the items it drew.
+  window.__showGroups = async (ids) => {
+    const set = new Set(ids);
+    const b = board.contentBounds((it) => set.has(it.group));
+    if (!b) return false;
+    await board.showRect(b, 80);
+    board.laser({ x: b.x, y: b.y, width: b.w, height: b.h });
+    return true;
+  };
+
   // Keep the state of an existing item before Claude changes it.
   function remember(id) {
     const g = groupLog.at(-1);

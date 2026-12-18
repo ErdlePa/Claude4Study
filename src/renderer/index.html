@@ -69,10 +69,10 @@
       <button id="board-name" class="floating" title="Open boards (Ctrl+O)"></button>
 
       <div id="chat" class="floating collapsed">
-        <div id="chat-head"><span>💬 Claude</span><span id="chat-dot" class="hidden">●</span><button id="chat-toggle" type="button" title="Chat auf-/einklappen">▴</button></div>
+        <div id="chat-head"><span>💬 Claude <span id="chat-status"></span></span><span id="chat-dot" class="hidden">●</span><button id="chat-toggle" type="button" title="Chat auf-/einklappen (/ oder Strg+K)">▴</button></div>
         <div id="chat-log"></div>
         <form id="chat-form">
-          <input id="chat-input" type="text" autocomplete="off" placeholder="Frag Claude …" />
+          <textarea id="chat-input" rows="1" autocomplete="off" placeholder="Frag Claude … (/ öffnet, Shift+Enter = neue Zeile)"></textarea>
           <button id="chat-send" type="submit" title="Senden (Enter)">➤</button>
           <button id="chat-stop" type="button" class="hidden" title="Antwort abbrechen">■</button>
           <button id="chat-remote" type="button" title="Remote Control: Claude von claude.ai/code oder der Claude-App am Handy steuern">📡</button>
