@@ -82,12 +82,30 @@
     if (busy) { m.classList.add("queued"); m.title = "Wird nach der laufenden Antwort gesendet"; queue.push({ text, m }); return; }
     send(text, m);
   };
+  // Board state for Claude, attached by the app itself (the prompt hook skips the in-app chat):
+  // only with the first question of a conversation, or when the user changed the board,
+  // switched the mode or opened another board since the last question.
+  let userEdited = false, sentOnce = false, lastCtx = "";
+  const board = window.__board;
+  const prevUserChange = board.onUserChange;
+  board.onUserChange = (...a) => { userEdited = true; return prevUserChange?.(...a); };
+  function withBoardState(text) {
+    const ctx = `${window.__mode}|${$("board-name").textContent}`;
+    if (sentOnce && !userEdited && ctx === lastCtx) return text;
+    sentOnce = true; userEdited = false; lastCtx = ctx;
+    try {
+      const b = board.summarize({ brief: true });
+      const st = { mode: window.__mode, whiteboard: $("board-name").textContent, view: b.view, free_spot_600x400: b.free_spot_600x400, item_count: b.item_count, items_in_view: b.items_in_view };
+      return `${text}\n\n<board-state note="from the app, no need to call board_state first">${JSON.stringify(st)}</board-state>`;
+    } catch { return text; }
+  }
+
   function send(text, m) {
     current = null; toolLine = null;
     turnMsgs = [m]; turnGroups = [];
     lastAsk = text;
     setBusy(true);
-    window.api.chatAsk(text);
+    window.api.chatAsk(withBoardState(text));
   }
   // Questions waiting behind a stopped or failed answer are not sent on their own.
   function dropQueue() {
@@ -95,7 +113,7 @@
     queue = [];
   }
   $("chat-stop").onclick = () => { dropQueue(); window.api.chatStop(); };
-  $("chat-new").onclick = () => { dropQueue(); window.api.chatNew(); log.textContent = ""; current = null; setBusy(false); };
+  $("chat-new").onclick = () => { dropQueue(); sentOnce = false; window.api.chatNew(); log.textContent = ""; current = null; setBusy(false); };
   for (const ev of ["wheel", "pointerdown", "keydown"]) $("chat").addEventListener(ev, (e) => e.stopPropagation());
 
   // Fast mode (remembered); the setting is sent before the process is prewarmed.

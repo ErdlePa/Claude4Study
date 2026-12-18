@@ -5,6 +5,9 @@
 // fails, so it can never block a message.
 import { call } from "./client.mjs";
 
+// The app's own chat attaches the board state itself (only when it changed), so skip it here.
+if (process.env.CLAUDE4STUDY_CHAT) process.exit(0);
+
 try {
   const timer = setTimeout(() => process.exit(0), 2500);
   const s = await call("GET", "/state?brief=1");

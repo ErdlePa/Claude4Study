@@ -43,7 +43,7 @@ function startClaude({ send }) {
     if (sessionId) args.push("--resume", sessionId);
     try {
       const { cmd, shell } = claudeCommand();
-      proc = spawn(cmd, args, { cwd: PROJECT_DIR, shell, windowsHide: true });
+      proc = spawn(cmd, args, { cwd: PROJECT_DIR, shell, windowsHide: true, env: { ...process.env, CLAUDE4STUDY_CHAT: "1" } });
     } catch (e) {
       emit({ type: "error", text: String(e.message || e) });
       proc = null;

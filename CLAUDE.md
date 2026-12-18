@@ -6,7 +6,7 @@ An Electron app: an infinite whiteboard on which you (Claude Code) answer and te
 
 When the user asks something while the app is running (`npm start`), answer **on the whiteboard**, like a tutor at a board, and keep the chat reply short.
 
-**Be fast; the user is waiting at the board.** The board state comes with each message (prompt hook), so draw at once:
+**Be fast; the user is waiting at the board.** The board state comes with the messages (prompt hook; in the app's own chat only when the user changed the board, the mode or the board since the last message, otherwise the last state still holds), so draw at once:
 1. One **`board_md`** call with the whole answer in compact markup (`# heading`, text with `$LaTeX$`, `$$…$$`, `! result`, `| table |`, `graph: rows | x 0..3 | xl t in s`, `diagram: incline | angle 30`, `---` for a new column). It is laid out, placed in free space and animated by itself, and returns at once.
 2. Only for what markup can't do (arrows, sketches, changing a graph or an item) use `board_do` / the single tools.
 3. Don't call `board_state` or take a screenshot unless something is unclear; results report `latex_error` and `overlaps`.
@@ -16,7 +16,7 @@ The **whiteboard skill** (`.claude/skills/whiteboard/SKILL.md`) has recipes for 
 
 - Tools: the `whiteboard` MCP server (`.mcp.json`) provides `board_md` (a whole answer in compact markup), `board_state`, `board_do` (several actions in one call), `board_screenshot`, `board_calc`, `boards`, and the drawing tools `write`, `table`, `graph`, `graph_update`, `diagram`, `draw_shape`, `draw_path`, `edit_item`, `show`, `point`, `look`, `erase`, `move_items`, `undo_answer`. Fallback without MCP: `node tools/board.mjs` (docs/claude-interface.md).
 - Items without `x`/`y` are placed automatically in free space in the user's view, below what you drew last. Inside one `board_do`, name an action (`"name": "eq"`) and refer to it later as `"@eq"`.
-- A prompt hook adds the brief board state to each user message; use it instead of calling `board_state`. Results report `latex_error` and `overlaps`: fix those instead of taking a screenshot.
+- A prompt hook (in the app's chat: the app, as `<board-state>`, only after changes by the user) adds the brief board state to user messages; use it instead of calling `board_state`. Results report `latex_error` and `overlaps`: fix those instead of taking a screenshot.
 - Each call is one group (`group`); "undo that" → `undo_answer`, or `erase` / `move_items` with `groups`.
 - Use `graph` for every plot (syntax: docs/graphs.md): ODEs `ode("x'' = …", x0, v0)`, measured data with `fit("linear")`, `efield`/`bfield` field lines, `qwell` potential wells, and **3D** (`dim: 3` / `| 3d`: surfaces, planes, lines, points, vectors, `revolve`, `sphere`). Use `diagram` for physics sketches (inclined plane, free-body diagram, pendulum, spring, pulley, projectile, circular motion, circuit, lens, minkowski); with `link` to a graph its parameters follow the graph's sliders. Check numbers with `board_calc` before writing them.
 - The toolbar has a **Study/Teach switch** (`mode` in `board_state`). Check it first. **study**: explain. **teach**: the user is tutoring someone; draw exactly what was asked, without comments, and reply with one short line at most.
