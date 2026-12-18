@@ -15,6 +15,10 @@ Claude Code ──▶ tools/mcp-server.mjs ─┐
 | File | Purpose |
 |---|---|
 | `src/main/main.js` | the window, saving, screenshots (`capturePage`), and the IPC between the control server and the window |
+| `src/main/claude.js` | the embedded Claude Code: one long-lived `claude` CLI process (stream-json) behind the chat panel |
+| `src/main/remote.js` | `claude remote-control` (📡 button): steer Claude from claude.ai/code or the mobile app |
+| `src/main/auth.js` | `claude auth status` / `claude auth login` for the in-app sign-in |
+| `src/renderer/chat.js` | the collapsible chat panel (bottom right) |
 | `src/main/control.js` | the local control server: state, screenshots, actions, boards |
 | `src/main/tools.js` | the drawing tools Claude can use: their input schemas and validation |
 | `src/main/boards.js` | saved boards: one JSON file per board, previews, list, open, rename, delete |

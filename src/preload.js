@@ -13,6 +13,15 @@ contextBridge.exposeInMainWorld("api", {
   saveThumbnail: (id, b64) => ipcRenderer.invoke("board-thumbnail", id, b64),
   onBoardLoaded: (cb) => ipcRenderer.on("board-loaded", (_e, d) => cb(d)),
 
+  chatAsk: (text) => ipcRenderer.send("chat-ask", text),
+  chatStop: () => ipcRenderer.send("chat-stop"),
+  remoteToggle: () => ipcRenderer.send("remote-toggle"),
+  onRemoteEvent: (cb) => ipcRenderer.on("remote-event", (_e, m) => cb(m)),
+  chatLogin: () => ipcRenderer.send("chat-login"),
+  onAuthEvent: (cb) => ipcRenderer.on("auth-event", (_e, m) => cb(m)),
+  chatNew: () => ipcRenderer.send("chat-new"),
+  onChatEvent: (cb) => ipcRenderer.on("chat-event", (_e, m) => cb(m)),
+
   interrupt: () => ipcRenderer.send("board-interrupt"),
   onBoardAction: (cb) => ipcRenderer.on("board-action", (_e, a) => cb(a)),
   actionResult: (id, result) => ipcRenderer.send("board-action-result", { id, result }),
