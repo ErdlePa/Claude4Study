@@ -45,6 +45,7 @@ The fastest way to write an answer: one line per item, converted into actions by
 | `[red] …` | that line in another colour |
 | `\| a \| b \|` lines | a table (a `\|---\|` line is skipped) |
 | `graph: y = x^2; a = 1 \| x 0..3 \| y -1..9 \| xl t in s \| yl x in m \| eq \| pi \| panel \| title T \| w 500 \| h 350` | a coordinate system; rows separated by `;` ([graphs.md](graphs.md)); `panel` opens the sliders |
+| `graph: z = x^2 - y^2 \| 3d \| z -5..5 \| zl h \| az 40 \| el 25` | a 3D coordinate system |
 | `diagram: incline \| angle 30 \| forces gravity normal friction \| label.gravity $m\vec g$` | a physics diagram (see below); `diagram: KIND {json}` also works |
 | `diagram: circuit \| elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch \| current I` | a circuit; `type:label`, `( … )` = parallel branches |
 | `---` | start a new column to the right of the previous one |
@@ -66,6 +67,18 @@ Ready-made, correctly drawn sketches with LaTeX labels ([`src/renderer/diagrams.
 | `circular` | `angle` (40), `forces` ⊂ velocity, centripetal; `omega` | r, v, F, omega |
 | `circuit` | `elements`: a loop, the first on the left side; types battery, source, ac, resistor, capacitor, inductor, lamp, switch (`closed`), ammeter, voltmeter, diode, wire; each may have `label` and `voltage`; `{parallel: [...]}` for branches; `current` | (per element) |
 | `lens` | `f` (3, negative = diverging), `g` (5), `G` (1.5) → returns image distance b, height B, magnification | G, B, g, b, F, F' |
+| `minkowski` | `beta` (0.5), `range` (4), `events` [{x, ct, label, color}], `hyperbolas` (true) → returns γ and each event's x′, ct′ | x, ct, x', ct', light, beta |
+
+### Diagrams driven by sliders
+
+Give a diagram `link` (the id of a coordinate system) and write its numeric parameters as expressions in that system's slider variables. Moving, playing or animating a slider redraws the diagram, and `{{expr}}` in a label shows a live value:
+
+```
+diagram: pendulum | angle phi0*cos(sqrt(g/l)*t)*180/pi | amplitude phi0*180/pi | length l | link | label.angle $\varphi = {{phi0*cos(sqrt(g/l)*t)*180/pi}}°$
+graph: f(t) = phi0 cos(sqrt(g/l) t); P = (t, f(t)); phi0 = 0.4; l = 1; g = 9.81; t = 0 | x 0..6 | xl t in s | panel
+```
+
+In markup a bare `link` connects to the nearest `graph:` of the same answer. Angles are in degrees (multiply radians by `180/pi`). Useful parameters: pendulum `angle`, `amplitude`, `length` (200 px per unit, `px_per_unit`); projectile `t` (ball and velocity at that time) with `px_per_unit` for a fixed scale; spring `stretch`; circular `angle`; incline `angle`; lens `f`, `g`, `G`; minkowski `beta`. A parameter that cannot be computed is drawn with its default and reported as `warning`.
 
 Diagrams can be moved, resized (handle or `edit_item` with `scale`) and changed (`edit_item` with `params`).
 

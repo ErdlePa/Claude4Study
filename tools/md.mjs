@@ -14,6 +14,9 @@
 //   diagram: incline | angle 30 | forces gravity normal friction | label.gravity $m\vec g$ | scale 0.8
 //   diagram: circuit | elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch | current I
 //   diagram: lens | f 3 | g 5 | G 1.5        (or diagram: KIND {json parameters})
+//   diagram: pendulum | angle phi0*cos(sqrt(g/l)*t)*180/pi | length l | link
+//                                  link: driven by the sliders of the nearest graph in the answer
+//   graph: z = x^2 - y^2 | 3d | z -5..5 | az 40 | el 25        3D coordinate system
 //   ---                            start a new column to the right
 import { evaluate } from "mathjs";
 
@@ -45,6 +48,11 @@ function graphInput(spec) {
     const range = () => v.split("..").map(num);
     if (k === "x") [input.x_min, input.x_max] = range();
     else if (k === "y") [input.y_min, input.y_max] = range();
+    else if (k === "z") [input.z_min, input.z_max] = range();
+    else if (k === "3d") input.dim = 3;
+    else if (k === "zl") input.z_label = v;
+    else if (k === "az") input.azimuth = num(v);
+    else if (k === "el") input.elevation = num(v);
     else if (k === "xl") input.x_label = v;
     else if (k === "yl") input.y_label = v;
     else if (k === "title") input.title = v;
@@ -54,7 +62,7 @@ function graphInput(spec) {
     else if (k === "pi") input.x_pi = true;
     else if (k === "nogrid") input.grid = false;
     else if (k === "panel") panel = true;
-    else throw new Error(`Unknown graph option "${k}" (x, y, xl, yl, title, w, h, eq, pi, nogrid, panel)`);
+    else throw new Error(`Unknown graph option "${k}" (x, y, z, xl, yl, zl, 3d, az, el, title, w, h, eq, pi, nogrid, panel)`);
   }
   return { input, panel };
 }
@@ -86,6 +94,7 @@ function diagramInput(spec) {
     if (k.startsWith("label.")) (input.labels ??= {})[k.slice(6)] = v;
     else if (k === "forces") input.forces = vs.flatMap((x) => x.split(",")).filter(Boolean);
     else if (k === "elements") input.elements = elementsOf(v);
+    else if (/^[[{]/.test(v)) input[k] = JSON.parse(v);
     else if (v === "true" || v === "false" || v === "") input[k] = v !== "false";
     else if (/^[-+]?[\d.]+(e-?\d+)?$/.test(v)) input[k] = Number(v);
     else input[k] = v;
@@ -204,6 +213,19 @@ export function mdToActions(md) {
     actions.push({ tool, name, input });
     if (b.panel) actions.push({ tool: "graph_update", input: { id: `@${name}`, open_panel: true } });
   });
+  // Diagrams with "link": connect them to the nearest graph of the answer. The
+  // expressions are set together with the link (after both exist), so the first
+  // drawing doesn't complain about unknown variables.
+  const graphs = actions.filter((a) => a.tool === "graph").map((a) => a.name);
+  for (const a of actions.filter((x) => x.tool === "diagram" && x.input.link === true)) {
+    delete a.input.link;
+    const i = actions.indexOf(a);
+    const target = actions.slice(i + 1).find((x) => x.tool === "graph")?.name ?? graphs.filter((n) => actions.findIndex((x) => x.name === n) < i).at(-1);
+    if (!target) { warnings.push("diagram: link needs a graph: line in the same answer"); continue; }
+    const params = {};
+    for (const [k, val] of Object.entries(a.input)) if (typeof val === "string" && !["kind", "orientation", "current"].includes(k) && !/^(below|right_of|above|left_of)$/.test(k)) { params[k] = val; delete a.input[k]; }
+    actions.push({ tool: "edit_item", input: { id: `@${a.name}`, link: `@${target}`, params } });
+  }
   // The first item looks for free space big enough for the whole answer.
   const filled = sizes.filter(Boolean);
   if (actions.length > 1 && filled.length) {

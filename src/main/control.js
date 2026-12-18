@@ -12,7 +12,7 @@ const DEFAULT_PORT = 47815;
 
 // Inside one batch of actions, an action can be given a "name" and later ones can
 // use "@name" (or "@prev" for the previous item) wherever an item id goes.
-const REF_KEYS = ["below", "right_of", "above", "left_of", "id", "ids"];
+const REF_KEYS = ["below", "right_of", "above", "left_of", "id", "ids", "link"];
 function resolveRefs(input, names, prev) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return input;
   const one = (v) => {

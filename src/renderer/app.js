@@ -178,6 +178,7 @@
     if (k === "p") selectTool("pen");
     else if (k === "v") selectTool("select");
     else if (k === "g") selectTool("graph");
+    else if (k === "d") selectTool("graph3d");
     else if (k === "l") selectTool("shape");
     else if (k === "b") selectTool("table");
     else if (k === "q") selectTool("pin");
@@ -400,8 +401,13 @@
           view: { x_min: input.x_min ?? -10, x_max: input.x_max ?? 10, y_min: input.y_min ?? -7, y_max: input.y_max ?? 7 },
           equal_axes: !!input.equal_axes,
         };
-        for (const k of ["x_label", "y_label", "x_pi", "x_step", "y_step", "title", "legend", "grid"]) if (input[k] !== undefined) g[k] = input[k];
-        if (input.y_min === undefined && input.y_max === undefined && !input.equal_axes) {
+        for (const k of ["x_label", "y_label", "z_label", "x_pi", "x_step", "y_step", "title", "legend", "grid", "azimuth", "elevation", "box"]) if (input[k] !== undefined) g[k] = input[k];
+        if (input.dim === 3) {
+          g.dim = 3;
+          const d = (k, def) => input[k] ?? def;
+          g.view = { x_min: d("x_min", -5), x_max: d("x_max", 5), y_min: d("y_min", -5), y_max: d("y_max", 5), z_min: d("z_min", -5), z_max: d("z_max", 5) };
+          if (input.z_min === undefined && input.z_max === undefined) GraphEngine.fitView(g);
+        } else if (input.y_min === undefined && input.y_max === undefined && !input.equal_axes) {
           GraphEngine.fitView(g);
           if (input.x_min !== undefined) g.view.x_min = input.x_min;
           if (input.x_max !== undefined) g.view.x_max = input.x_max;
@@ -424,9 +430,9 @@
         for (const e of input.add ?? []) exprs.push(toExpr(e));
         const patch = { exprs };
         const view = { ...it.view };
-        for (const k of ["x_min", "x_max", "y_min", "y_max"]) if (input[k] !== undefined) view[k] = input[k];
+        for (const k of ["x_min", "x_max", "y_min", "y_max", "z_min", "z_max"]) if (input[k] !== undefined) view[k] = input[k];
         patch.view = view;
-        for (const k of ["equal_axes", "x_label", "y_label", "title", "x_pi", "legend", "grid"]) if (input[k] !== undefined) patch[k] = input[k];
+        for (const k of ["equal_axes", "x_label", "y_label", "z_label", "title", "x_pi", "legend", "grid", "azimuth", "elevation", "box"]) if (input[k] !== undefined) patch[k] = input[k];
         board.updateItem(it.id, patch, { by: "claude" });
         if (input.fit) {
           const copy = structuredClone(it);
@@ -436,7 +442,21 @@
         if (input.open_panel) board.select([it.id]);
         refreshPanel(it.id);
         const an = input.animate;
-        if (an?.variable) {
+        if (an?.variable === "azimuth" || an?.variable === "elevation") {
+          // turn a 3D plot
+          const key = an.variable, from = an.from ?? it[key] ?? (key === "azimuth" ? 30 : 22), to = an.to ?? from + 360, dur = an.duration_ms ?? 5000;
+          const myEpoch = epoch;
+          queueVisual(() => new Promise((resolve) => {
+            const t0 = performance.now();
+            const step = (now) => {
+              if (myEpoch !== epoch) return resolve();
+              const t = Math.min(1, (now - t0) / dur);
+              board.updateItem(it.id, { [key]: from + (to - from) * t }, { by: "claude" });
+              if (t < 1) BoardUtil.frame(step); else resolve();
+            };
+            BoardUtil.frame(step);
+          }));
+        } else if (an?.variable) {
           const re = new RegExp(`^\\s*${an.variable}\\s*=`);
           let idx = it.exprs.findIndex((e) => re.test(e.text));
           if (idx < 0) {
@@ -475,6 +495,10 @@
         if (input.height) patch.height = input.height;
         if (input.scale) patch.scale = input.scale;
         if (input.params && it.type === "diagram") patch.params = { ...it.params, ...input.params };
+        if (input.link !== undefined && it.type === "diagram") {
+          if (input.link && board.items.get(input.link)?.type !== "graph") return { error: `link: ${input.link} is not a coordinate system` };
+          patch.link = input.link || undefined;
+        }
         if (input.x !== undefined || input.y !== undefined) {
           const b = it.bbox;
           board.moveItems([it.id], (input.x ?? b.x) - b.x, (input.y ?? b.y) - b.y);
@@ -485,12 +509,15 @@
       }
       case "diagram": {
         if (!Diagrams.KINDS.includes(input.kind)) return { error: `Unknown diagram kind "${input.kind}" (${Diagrams.KINDS.join(", ")})` };
-        const { kind, scale, color: ink, x, y, below, right_of, above, left_of, gap, reserve, ...params } = input;
+        const { kind, scale, color: ink, link, x, y, below, right_of, above, left_of, gap, reserve, ...params } = input;
+        if (link && board.items.get(link)?.type !== "graph") return { error: `link: ${link} is not a coordinate system` };
         const d = { type: "diagram", kind, scale: scale ?? 1, color: color(ink), params };
+        if (link) d.link = link;
         Object.assign(d, place(input, () => board.sizeOf(d)));
         const r = await draw(d, action);
-        const values = Diagrams.info.get(d)?.values;
-        if (values && Object.keys(values).length) r.values = values;
+        const values = { ...Diagrams.info.get(d)?.values };
+        if (values.unresolved) { r.warning = `Could not compute ${values.unresolved.join(", ")} (unknown variables? link the diagram to a coordinate system with those sliders)`; delete values.unresolved; }
+        if (Object.keys(values).length) r.values = values;
         return r;
       }
       case "draw_path":

@@ -76,6 +76,45 @@ Solved numerically (Runge–Kutta 4) and drawn through the start values; paramet
 
 The right-hand side may use the unknown, its first derivative (`x'`), the independent variable (`t` or `x`) and any defined variables. Phase portraits and systems fit both axes to the curve.
 
+## Measured data and regression
+
+| Row | Meaning |
+|---|---|
+| `(0, 0.1), (1, 2.1), (2, 3.9), (3, 6.2)` | a data series (points without coordinate labels from 4 points on) |
+| `fit("linear")` | regression line through all data points of the coordinate system, with equation and R² |
+| `fit("proportional")`, `fit("quadratic")`, `fit("cubic")` | y = a·x, polynomials |
+| `fit("exp")`, `fit("power")`, `fit("log")` | y = a·e^(b·x), y = a·x^b, y = a·ln(x) + b |
+| `fit("linear", (0, 1), (1, 3))`, `fit("exp", D)` | only the given points, or a named point |
+
+The result contains the coefficients (`a`, `b`, …), `r2` and the number of points. Without a given y range the view fits the data.
+
+## Physics plots
+
+| Row | Meaning |
+|---|---|
+| `efield((-2, 0, 1), (2, 0, -1))` | electric field lines of point charges (x, y, q), with arrows; `"equipotential"` adds equipotential lines |
+| `bfield((-2, 0, 1), (2, 0, -1))` | magnetic field lines of straight wires perpendicular to the plane (x, y, I; ⊙ out of the plane, ⊗ into it) |
+| `qwell("box", 1, 4)` | infinite potential well of width 1: the first 4 energy levels (E_n = n² E_1) with their wave functions; `"prob"` draws \|ψ\|² |
+| `qwell("oscillator", 4)` | quantum harmonic oscillator: parabola, levels E_n = (n + ½)ħω and wave functions |
+
+## 3D coordinate systems
+
+A coordinate system with `dim: 3` (toolbar 🧊, key D; `graph` with `dim: 3`; markup `| 3d`). Drag inside a selected one to rotate it, the wheel zooms. Settings: `z_min`, `z_max`, `z_label`, `azimuth`, `elevation`; `graph_update` with `animate: {variable: "azimuth"}` turns it once around.
+
+| Row | Meaning |
+|---|---|
+| `z = x^2 - y^2`, `f(x, y) = sin(x) cos(y)` | surface over the x-y plane |
+| `2x + y - z = 2`, `x = 1`, `x^2 + y^2 + z^2 = 9` | implicit surfaces: planes in coordinate form, spheres, cylinders, … (drawn see-through) |
+| `(1 + t, 2 - t, 3 + 2t)` | a line (parameter s, t, u or v); range from `{0 <= t <= 1}`, else it runs through the box |
+| `(cos(t), sin(t), t/4)` | a space curve (with sin/cos the parameter runs from 0 to 2π) |
+| `(1 + s, t, 2 - s - t)`, `(cos(u) sin(v), sin(u) sin(v), cos(v))` | surfaces with two parameters: planes in parametric form, spheres, … |
+| `P = (1, 2, 3)` | a point with a dashed drop line to the x-y plane |
+| `vector(P, Q)`, `segment(P, Q)`, `polygon(A, B, C)` | vector (with its components and length), segment, filled polygon (with its area) |
+| `sphere((0, 0, 0), 2)` | sphere with its volume |
+| `revolve(f, 0, 4)` | solid of revolution of y = f(x) around the x-axis, with its volume π∫f² dx |
+
+Sliders work as in 2D.
+
 ## Fields
 
 | Row | Meaning |

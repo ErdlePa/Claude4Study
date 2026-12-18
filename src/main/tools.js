@@ -29,7 +29,10 @@ const EXPR_HELP =
   "'x^2 + y^2 = 9', 'y < 2x + 1' (shaded), '(cos(t), sin(t))' (t from 0 to 2π, or '{0 <= t <= 4}'), 'r = 1 + cos(θ)', " +
   "\"f'(x)\", \"y' = x - y\" (slope field), '(-y, x)' (vector field), 'tangent(f, 1)', 'integral(f, 0, 2)', " +
   "'riemann(f, 0, 2, 6, \"left\"|\"right\"|\"mid\")', 'vector((2, 1))', 'vector(P, Q)', 'segment(P, Q)', 'polygon(A, B, C)', " +
-  "'y = x^2 {0 <= x <= 2}' (restriction), '\"note\"'. log = log10, ln = natural log, e and pi known. Implicit products like '2x', 'a x' work.";
+  "'y = x^2 {0 <= x <= 2}' (restriction), '\"note\"', 'ode(\"x'' = -w^2 x\", 1, 0)' (ODE solution; \"phase\"; systems), " +
+  "data '(0, 1.1), (1, 2.9), (2, 5.2)' + 'fit(\"linear\"|\"proportional\"|\"quadratic\"|\"cubic\"|\"exp\"|\"power\"|\"log\")' (regression with R²), " +
+  "'efield((-2, 0, 1), (2, 0, -1), \"equipotential\")' (charges x, y, q), 'bfield((-2, 0, 1), (2, 0, -1))' (wires x, y, I), " +
+  "'qwell(\"box\", L, n, \"prob\")', 'qwell(\"oscillator\", n)'. log = log10, ln = natural log, e and pi known. Implicit products like '2x', 'a x' work.";
 const exprItem = {
   description: `A row as a string, or {text, color, hidden, label, slider: {min, max, step}, show_label}. ${EXPR_HELP}`,
 };
@@ -101,6 +104,10 @@ const TOOLS = [
       type: "object",
       properties: {
         expressions: { type: "array", items: exprItem, description: EXPR_HELP },
+        dim: { type: "number", description: "3 for a 3D coordinate system (rows: z = f(x,y), implicit surfaces like x^2+y^2+z^2=9 or planes 2x+y-z=3, curves/lines (1+t, 2t, 3), parametric surfaces (u, v, 2-u-v), points P = (1,2,3), vector, segment, polygon, revolve(f, a, b), sphere(M, r)). The user rotates it by dragging." },
+        z_min: num, z_max: num, z_label: { type: "string" },
+        azimuth: { type: "number", description: "3D: horizontal viewing angle in degrees (default 30)" },
+        elevation: { type: "number", description: "3D: viewing height in degrees (default 22)" },
         x: { type: "number", description: "Left edge. Omit x and y (and the placement fields) to place it automatically in free space in the user's view" },
         y: { type: "number", description: "Top edge" },
         width: { type: "number", description: "Default 640" },
@@ -135,15 +142,16 @@ const TOOLS = [
         add: { type: "array", items: exprItem, description: "Rows to append" },
         set: { type: "array", items: { type: "object" }, description: "[{index, text?, color?, hidden?, label?, slider?}] change rows by index (0-based)" },
         remove: { type: "array", items: num, description: "Row indexes to delete" },
-        x_min: num, x_max: num, y_min: num, y_max: num,
-        fit: { type: "boolean", description: "Fit the y range to the curves" },
+        x_min: num, x_max: num, y_min: num, y_max: num, z_min: num, z_max: num,
+        azimuth: num, elevation: num, z_label: { type: "string" },
+        fit: { type: "boolean", description: "Fit the y range to the curves (3D: the z range)" },
         equal_axes: { type: "boolean" },
         x_label: { type: "string" }, y_label: { type: "string" }, title: { type: "string" },
         x_pi: { type: "boolean" }, legend: { type: "boolean" }, grid: { type: "boolean" },
         open_panel: { type: "boolean", description: "Select the graph so its expression panel opens for the student (e.g. to play with a slider)" },
         animate: {
           type: "object",
-          description: "{variable, from, to, duration_ms (default 3000)}: move a slider smoothly; the variable row is created if missing",
+          description: "{variable, from, to, duration_ms (default 3000)}: move a slider smoothly; the variable row is created if missing. variable \"azimuth\" turns a 3D plot (to defaults to a full turn)",
         },
       },
       required: ["id"],
@@ -185,6 +193,7 @@ const TOOLS = [
         height: num,
         scale: { type: "number", description: "New size of a diagram (1 = normal)" },
         params: { type: "object", description: "Diagram: parameters to change (angle, forces, labels, elements, f, g, …)" },
+        link: { type: "string", description: "Diagram: id of a coordinate system whose sliders drive it (\"\" to unlink)" },
       },
       required: ["id"],
     },
@@ -244,24 +253,29 @@ const TOOLS = [
       "- circuit: elements: a loop, the first one on the left side; each a type (battery, source, ac, resistor, capacitor, inductor, lamp, switch, ammeter, voltmeter, diode, wire) " +
       "or {type, label, voltage, closed}, or {parallel: [elements]}; current (label of a current arrow)\n" +
       "- lens (thin lens): f (focal length, negative = diverging), g (object distance), G (object height); draws the three principal rays and the computed image; returns b, B, magnification\n" +
+      "- minkowski: beta (v/c, 0.5), range (4), events [{x, ct, label}], hyperbolas (true); returns gamma and each event's x', ct'\n" +
+      "SLIDERS: give link (id of a coordinate system) and write numeric parameters as expressions in its slider variables, e.g. pendulum angle \"phi0*cos(sqrt(g/l)*t)*180/pi\" (degrees), length \"l\" (pendulum, 200 px per unit; px_per_unit), " +
+      "projectile t (ball at time t) and px_per_unit (fixed scale), spring stretch \"A*cos(w*t)\", minkowski beta \"v\"; labels may contain {{expr}} for live values. Moving or animating a slider redraws the diagram.\n" +
       "labels: {key: \"$LaTeX$\"} overrides any default label (keys: gravity, normal, friction, applied, tension, parallel, perpendicular, angle, mass, length, k, x, m1, m2, v0, range, h, r, v, F, omega, G, B, g, b, F', …). " +
       "Units on the board are pixels; scale resizes (1 = normal, ~400–600 px wide).",
     input_schema: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: ["incline", "block", "pendulum", "spring", "pulley", "projectile", "circular", "circuit", "lens"] },
+        kind: { type: "string", enum: ["incline", "block", "pendulum", "spring", "pulley", "projectile", "circular", "circuit", "lens", "minkowski"] },
+        link: { type: "string", description: "Id of a coordinate system whose sliders drive the parameters" },
         x: { type: "number", description: "Left edge. Omit x and y (and the placement fields) for automatic placement" },
         y: { type: "number", description: "Top edge" },
         ...placement,
         scale: { type: "number", description: "Size factor, default 1" },
         color: { type: "string", description: COLOR_DESC },
-        angle: num,
+        angle: { description: "Degrees: a number, or with link an expression in the slider variables" },
+        length: {}, beta: {}, t: {}, amplitude: {}, px_per_unit: num, range: num, events: { type: "array", items: {} }, hyperbolas: { type: "boolean" },
         forces: { type: "array", items: {}, description: "Which forces/vectors to draw (see the kind)" },
         labels: { type: "object", description: "Override labels, e.g. {\"gravity\": \"$m\\vec g$\"}" },
         elements: { type: "array", items: {}, description: "circuit: the elements of the loop" },
         current: { type: "string" },
         orientation: { type: "string", enum: ["horizontal", "vertical"] },
-        stretch: num, v0: num, g: num, f: num, G: num, h1: num, h2: num, coils: num,
+        stretch: {}, v0: {}, g: {}, f: {}, G: {}, h1: num, h2: num, coils: num,
         components: { type: "boolean" }, ground: { type: "boolean" }, swing: { type: "boolean" }, omega: { type: "boolean" }, distances: { type: "boolean" },
       },
       required: ["kind"],

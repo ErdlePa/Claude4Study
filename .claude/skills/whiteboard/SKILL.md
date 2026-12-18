@@ -69,6 +69,21 @@ Then `graph_update` with `animate: {"variable": "t", "from": 0, "to": 10, "durat
 
 **ODEs** (solved numerically, sliders work): `graph: ode("x'' = -w^2 x - 2 d x'", 1, 0); w = 3; d = 0.3 | x 0..10 | xl t in s` for x(t); add `"phase"` for the phase portrait; a system: `ode("x' = a x - b x y", "y' = b x y - c y", 2, 1, 30)`. Slope fields: `y' = x - y`; vector fields: `(-y, x)` with `eq`.
 
+**Data and regression**: `graph: (0, 0.1), (1, 2.1), (2, 3.9), (3, 6.2); fit("linear") | xl F in N | yl s in cm` (also proportional, quadratic, exp, power, log; returns a, b, R²).
+
+**Fields and quantum**: `graph: efield((-2, 0, 1), (2, 0, -1), "equipotential") | x -5..5 | y -3.5..3.5`, `graph: bfield((-2, 0, 1), (2, 0, 1))`, `graph: qwell("box", 1, 4)` (`"prob"` for |ψ|²), `graph: qwell("oscillator", 4)`. Relativity: `diagram: minkowski | beta 0.6 | events [{"x": 1, "ct": 2, "label": "$A$"}]`.
+
+**3D** (analytic geometry, volumes, surfaces): `graph: 2x + y - z = 2; (1 + t, 2 - t, 3 + 2t); P = (1, 2, 3) | 3d | z -4..6`, `graph: z = x^2 - y^2 | 3d`, `graph: f(x) = sqrt(x); revolve(f, 0, 4) | 3d | x 0..4` (volume), `sphere(M, r)`. Compute intersections, distances and angles with `board_calc` (`cross`, `dot`, `norm`, `lusolve`) and draw the results as points.
+
+**Diagram + formula + sliders** (the student moves a slider and sees the physics change): put a `graph:` with the formula and its slider variables in the same answer and give the diagram expressions and `link`:
+```
+# Thread pendulum
+diagram: pendulum | angle phi0*cos(sqrt(g/l)*t)*180/pi | amplitude phi0*180/pi | length l | link | label.angle $\varphi = {{phi0*cos(sqrt(g/l)*t)*180/pi}}°$
+graph: f(t) = phi0 cos(sqrt(g/l) t); P = (t, f(t)); phi0 = 0.4; l = 1; g = 9.81; t = 0 | x 0..6 | xl t in s | yl φ in rad | panel
+$T = 2\pi\sqrt{l/g}$
+```
+Then `graph_update` with `animate: {"variable": "t", "from": 0, "to": 6, "duration_ms": 6000}` makes it swing. The same works for projectile (`t`, `angle`, `v0`, `px_per_unit 30`), spring (`stretch A*cos(w*t)`), circular motion (`angle w*t*180/pi`), lens (`g`, `f`) and minkowski (`beta v`).
+
 **Physics sketches**: use `diagram` instead of drawing arrows yourself. In markup: `diagram: incline | angle 30 | forces gravity normal components friction`, `diagram: pendulum | angle 25 | forces gravity tension components`, `diagram: spring | stretch 0.3`, `diagram: block | forces gravity normal friction applied`, `diagram: pulley | forces gravity tension acceleration`, `diagram: projectile | angle 50 | v0 12`, `diagram: circular`, `diagram: lens | f 3 | g 5 | G 1.5`, `diagram: circuit | elements battery:U_0 resistor:R_1 (resistor:R_2 lamp) switch | current I`. Change labels with `label.KEY $…$` (keys: docs/claude-interface.md). `projectile` and `lens` return computed values (range, image distance) to write next to them.
 
 **A value table**: `table` with `rows: [["$x$", "$f(x)$"], ["0", "1"], ...]`. Compute the values with `board_calc` first.

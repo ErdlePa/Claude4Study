@@ -321,6 +321,8 @@
       if (old) old.replaceWith(node);
       else this.world.appendChild(node);
       this.els.set(it.id, node);
+      // diagrams linked to this coordinate system follow its sliders
+      if (it.type === "graph") for (const d of this.items.values()) if (d.type === "diagram" && d.link === it.id) this.#rerender(d);
     }
     remeasureText() {
       this.measureCache.clear();
@@ -529,6 +531,7 @@
               text: (t) => ({ node: this.#textNode(t), w: t.w, h: t.h }),
               measure: (t) => this.#measure(t),
               color,
+              vars: it.link ? GraphEngine.variables(this.items.get(it.link)) : null,
             }));
           } catch (e) {
             console.error("diagram render", e);
@@ -977,6 +980,13 @@
       return [v.x_min + ((wx - it.x) / it.width) * (v.x_max - v.x_min), v.y_max - ((wy - it.y) / it.height) * (v.y_max - v.y_min)];
     }
     zoomGraph(it, wx, wy, factor) {
+      if (it.dim === 3) {
+        it.zoom3 = Math.max(0.3, Math.min(5, (it.zoom3 ?? 1) / factor));
+        this.#scheduleRerender(it);
+        clearTimeout(this._graphSave);
+        this._graphSave = setTimeout(() => this.onChange?.(), 400);
+        return;
+      }
       const [gx, gy] = this.graphCoords(it, wx, wy);
       const v = it.view;
       it.view = {
@@ -1049,7 +1059,7 @@
           mode = null;
           return;
         }
-        if (this.tool === "select" || this.tool === "graph") {
+        if (this.tool === "select" || this.tool === "graph" || this.tool === "graph3d") {
           const hit = this.hitTest(wx, wy);
           const z = this.cam.z;
           if (hit?.type === "graph" && this.selection.size === 1 && this.selection.has(hit.id)) {
@@ -1062,7 +1072,7 @@
                 drag = { it: hit, pt };
                 mode = "gpoint";
               } else {
-                drag = { it: hit, x: e.clientX, y: e.clientY, view: { ...hit.view } };
+                drag = { it: hit, x: e.clientX, y: e.clientY, view: { ...hit.view }, az: hit.azimuth, el: hit.elevation };
                 mode = "gpan";
               }
               return;
@@ -1078,7 +1088,7 @@
           if (!e.shiftKey) this.select([]);
           drag = { wx, wy, node: el("rect", { class: this.tool === "graph" ? "new-graph-preview" : "marquee", x: wx, y: wy, width: 0, height: 0 }) };
           this.world.appendChild(drag.node);
-          mode = this.tool === "graph" ? "newgraph" : "marquee";
+          mode = this.tool === "graph" || this.tool === "graph3d" ? "newgraph" : "marquee";
           return;
         }
         if (this.tool === "shape") {
@@ -1135,6 +1145,13 @@
           drag.dx = dx; drag.dy = dy;
           for (const id of drag.ids) this.els.get(id)?.setAttribute("transform", `translate(${dx} ${dy})`);
           this.selLayer.style.transform = `translate(${dx * this.cam.z}px, ${dy * this.cam.z}px)`;
+          return;
+        }
+        if (mode === "gpan" && drag.it.dim === 3) {
+          const it = drag.it;
+          it.azimuth = Math.round(((drag.az ?? 30) - (e.clientX - drag.x) * 0.4) % 360);
+          it.elevation = Math.round(Math.max(-89, Math.min(89, (drag.el ?? 22) + (e.clientY - drag.y) * 0.4)));
+          this.#scheduleRerender(it);
           return;
         }
         if (mode === "gpan") {
@@ -1234,10 +1251,12 @@
           const z = this.cam.z;
           if (r.w * z < 60 || r.h * z < 40) r = { x: drag.wx, y: drag.wy, w: 560 / z, h: 400 / z };
           const xr = 10, yr = (xr * r.h) / r.w;
-          const item = {
-            id: this.nextId("user"), by: "user", type: "graph", x: r.x, y: r.y, width: r.w, height: r.h,
-            view: { x_min: -xr, x_max: xr, y_min: -yr, y_max: yr }, equal_axes: true, legend: false, exprs: [{ text: "" }],
-          };
+          const item = this.tool === "graph3d"
+            ? { id: this.nextId("user"), by: "user", type: "graph", dim: 3, x: r.x, y: r.y, width: r.w, height: r.h, view: { x_min: -5, x_max: 5, y_min: -5, y_max: 5, z_min: -5, z_max: 5 }, legend: false, exprs: [{ text: "" }] }
+            : {
+              id: this.nextId("user"), by: "user", type: "graph", x: r.x, y: r.y, width: r.w, height: r.h,
+              view: { x_min: -xr, x_max: xr, y_min: -yr, y_max: yr }, equal_axes: true, legend: false, exprs: [{ text: "" }],
+            };
           this.addItem(item);
           this.setTool("select");
           this.select([item.id]);

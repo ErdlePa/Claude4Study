@@ -10,6 +10,11 @@
 //   circular    circular motion: radius, velocity, centripetal force, ω
 //   circuit     a loop of elements (battery, resistor, capacitor, …), parallel groups
 //   lens        thin lens: object, image (computed), the three principal rays
+//   minkowski   spacetime diagram: x, ct, light lines, the moving frame (x', ct') for β = v/c, events
+//
+// Linked to a coordinate system (item.link = its id), numeric parameters may be
+// expressions in its slider variables, e.g. angle: "phi0*cos(sqrt(g/l)*t)*180/pi",
+// and labels may contain {{expr}} placeholders: moving a slider redraws the diagram.
 //
 // An item is { type: "diagram", kind, x, y, scale, color, params: {...} }.
 // Geometry is built in local units (y down), then moved so that the drawing's
@@ -39,8 +44,8 @@
 
   // Collects SVG parts and the points/boxes they cover, in local coordinates.
   class Sketch {
-    constructor({ ink, s, measure, text, color }) {
-      this.ink = ink; this.s = s; this.measure = measure; this.textFn = text; this.color = color;
+    constructor({ ink, s, measure, text, color, vars }) {
+      this.ink = ink; this.s = s; this.measure = measure; this.textFn = text; this.color = color; this.vars = vars ?? {};
       this.g = el("g");
       this.pts = [];
       this.texts = [];
@@ -85,6 +90,10 @@
     // a label just beyond point p in direction d (unit vector); d = [0,0] centres it on p
     label(text, p, d = [0, 0], { color, size } = {}) {
       if (!text) return;
+      // live values: "$\varphi = {{phi0*cos(w*t)}}$"
+      text = String(text).replace(/\{\{(.+?)\}\}/g, (_, e) => {
+        try { const x = math.evaluate(e, { ...this.vars }); return typeof x === "number" ? String(+x.toPrecision(3)) : "?"; } catch { return "?"; }
+      });
       const t = { type: "text", text, size: (size ?? 22) * Math.min(1.3, Math.max(0.8, this.s)), color: this.color(color, this.ink), maxWidth: 500 };
       const m = this.measure(t);
       const ext = Math.abs(d[0]) * m.w / 2 + Math.abs(d[1]) * m.h / 2;
@@ -189,27 +198,36 @@
   }
 
   function pendulum(S, p) {
-    const s = S.s, lab = p.labels, th = rad(p.angle ?? 30), Lp = 250 * s;
+    const s = S.s, lab = p.labels, th = rad(p.angle ?? 30);
+    const Lp = p.length > 0 ? Math.max(60, Math.min(700, p.length * (p.px_per_unit ?? 200) * s)) : 250 * s;
+    const amp = rad(Math.abs(p.amplitude ?? p.angle ?? 30));
     const forces = p.forces ?? ["gravity", "tension"];
     const P = [0, 0];
     S.hatch([-80 * s, 0], [80 * s, 0], [0, -1]);
     S.path([P, [0, Lp * 1.08]], { dash: true, color: "#8a9099", w: S.lw * 0.7 });
     if (p.swing !== false) {
       const pts = [];
-      for (let i = 0; i <= 40; i++) { const t = -th + (2 * th * i) / 40; pts.push(add(P, mul([Math.sin(t), Math.cos(t)], Lp))); }
+      for (let i = 0; i <= 40; i++) { const t = -amp + (2 * amp * i) / 40; pts.push(add(P, mul([Math.sin(t), Math.cos(t)], Lp))); }
       S.path(pts, { color: "#8a9099", w: S.lw * 0.7, dash: true });
     }
     const ds = [Math.sin(th), Math.cos(th)];
     const bob = add(P, mul(ds, Lp));
     S.path([P, bob]);
-    S.label(L(lab, "length", "$l$"), add(mul(bob, 0.32), mul(perp(ds), -4)), mul(perp(ds), -1));
-    S.arc(P, 70 * s, [0, 1], ds, { label: L(lab, "angle", "$\\varphi$") });
+    S.label(L(lab, "length", "$l$"), add(mul(bob, 0.55), mul(perp(ds), 4)), perp(ds));
+    if (Math.abs(th) > rad(25)) S.arc(P, 70 * s, [0, 1], ds, { label: L(lab, "angle", "$\\varphi$") });
+    else {
+      // small angle: the label goes beside the vertical, on the other side
+      S.arc(P, 70 * s, [0, 1], ds);
+      const side = th >= 0 ? -1 : 1;
+      S.label(L(lab, "angle", "$\\varphi$"), [side * 6 * s, 62 * s], [side, 0], { size: 20 });
+    }
     const r = 15 * s;
     S.circle(bob, r, { fill: "#6c727c" });
-    S.label(L(lab, "mass", "$m$"), add(bob, [r, -r]), unit([1, -1]), { size: 20 });
+    const out = th >= 0 ? 1 : -1; // the side away from the thread
+    S.label(L(lab, "mass", "$m$"), add(bob, [out * r, -r * 0.3]), unit([out, -0.3]), { size: 20 });
     const Fg = 120 * s;
     if (has(forces, "gravity")) S.arrow(bob, add(bob, [0, Fg]), { color: FORCE_COLORS.gravity, label: L(lab, "gravity", "$\\vec F_G$"), labelSide: -1 });
-    if (has(forces, "tension")) S.arrow(bob, add(bob, mul(ds, -Fg * Math.cos(th))), { color: FORCE_COLORS.tension, label: L(lab, "tension", "$\\vec F_S$"), labelSide: -1 });
+    if (has(forces, "tension")) S.arrow(bob, add(bob, mul(ds, -Fg * Math.cos(th))), { color: FORCE_COLORS.tension, label: L(lab, "tension", "$\\vec F_S$"), labelSide: out });
     if (has(forces, "components")) {
       const tang = [-Math.cos(th), Math.sin(th)]; // back towards the rest position
       S.arrow(bob, add(bob, mul(tang, Fg * Math.sin(th))), { color: FORCE_COLORS.component, dash: true, label: L(lab, "restoring", "$\\vec F_R$") });
@@ -283,7 +301,7 @@
     const s = S.s, lab = p.labels;
     const a = rad(p.angle ?? 45), v0 = p.v0 ?? 10, g = p.g ?? 9.81;
     const R = (v0 * v0 * Math.sin(2 * a)) / g, H = (v0 * v0 * Math.sin(a) ** 2) / (2 * g);
-    const k = Math.min((460 * s) / R, (300 * s) / H);
+    const k = p.px_per_unit ? p.px_per_unit * s : Math.min((460 * s) / R, (300 * s) / H);
     const W = R * k, Hk = H * k;
     S.arrow([-20 * s, 0], [W + 60 * s, 0], { label: L(lab, "xaxis", "$x$"), labelSide: -1 });
     S.arrow([0, 20 * s], [0, -Hk - 60 * s], { label: L(lab, "yaxis", "$y$") });
@@ -304,6 +322,14 @@
     S.path([apex, [W / 2, 0]], { dash: true, color: "#8a9099", w: S.lw * 0.7 });
     S.label(L(lab, "h", "$h_{\\max}$"), [W / 2, -Hk / 2], [1, 0]);
     if (p.apex_velocity !== false) S.arrow(apex, add(apex, [vl * Math.cos(a), 0]), { color: FORCE_COLORS.velocity, label: L(lab, "v_apex", "$\\vec v_x$") });
+    if (p.t !== undefined) {
+      const T = (2 * v0 * Math.sin(a)) / g, t = Math.max(0, Math.min(T, p.t));
+      const bx = v0 * Math.cos(a) * t, by = v0 * Math.sin(a) * t - (g * t * t) / 2;
+      const ball = [bx * k, -by * k];
+      S.circle(ball, 9 * s, { fill: "#f2f2f2" });
+      const vv = [v0 * Math.cos(a), -(v0 * Math.sin(a) - g * t)];
+      S.arrow(ball, add(ball, mul(vv, vl / v0)), { color: FORCE_COLORS.velocity, label: L(lab, "v", "$\\vec v$") });
+    }
     S.arrow([0, 34 * s], [W, 34 * s], { double: true, color: "#c3c8cf", w: S.lw * 0.7 });
     S.label(L(lab, "range", "$x_w$"), [W / 2, 34 * s], [0, 1]);
     return { range: +R.toPrecision(5), max_height: +H.toPrecision(5), flight_time: +((2 * v0 * Math.sin(a)) / g).toPrecision(5) };
@@ -508,14 +534,86 @@
       : { image: "none (object in the focal plane)" };
   }
 
-  const KINDS = { incline, block, pendulum, spring, pulley, projectile, circular, circuit, lens };
+  // ---------------- special relativity ----------------
+  function minkowski(S, p) {
+    const s = S.s, lab = p.labels;
+    const b = Math.max(-0.99, Math.min(0.99, p.beta ?? 0.5)), gam = 1 / Math.sqrt(1 - b * b);
+    const Lr = p.range ?? 4, k = (420 * s) / Lr;
+    const Q = (x, ct) => [x * k, -ct * k];
+    const lo = -0.15 * Lr;
+    S.arrow(Q(lo, 0), Q(Lr, 0), { label: L(lab, "x", "$x$"), labelSide: -1 });
+    S.arrow(Q(0, lo), Q(0, Lr), { label: L(lab, "ct", "$ct$") });
+    for (let i = 1; i < Lr; i++) {
+      S.path([Q(i, 0), add(Q(i, 0), [0, 5 * s])], { w: S.lw * 0.6 });
+      S.path([Q(0, i), add(Q(0, i), [-5 * s, 0])], { w: S.lw * 0.6 });
+    }
+    // light lines
+    S.path([Q(0, 0), Q(Lr * 0.95, Lr * 0.95)], { color: "#f5d547", dash: true, w: S.lw * 0.8 });
+    S.path([Q(0, 0), Q(-Lr * 0.15, Lr * 0.15)], { color: "#f5d547", dash: true, w: S.lw * 0.8 });
+    S.label(L(lab, "light", "$x = ct$"), Q(Lr * 0.95, Lr * 0.95), unit([1, -1]), { color: "#f5d547", size: 18 });
+    // calibration hyperbolas ct² − x² = 1 and x² − ct² = 1
+    if (p.hyperbolas !== false) {
+      const h1 = [], h2 = [];
+      for (let i = 0; i <= 40; i++) { const u = (Math.acosh(Lr) * i) / 40; h1.push(Q(Math.sinh(u), Math.cosh(u))); h2.push(Q(Math.cosh(u), Math.sinh(u))); }
+      S.path(h1, { color: "#6c727c", dash: true, w: S.lw * 0.6 });
+      S.path(h2, { color: "#6c727c", dash: true, w: S.lw * 0.6 });
+    }
+    // the moving frame
+    const col = "#f39c4a";
+    const ctEnd = Math.min(Lr, Lr / Math.max(Math.abs(b), 1e-9)), xEnd = ctEnd;
+    S.arrow(Q(0, 0), Q(b * ctEnd, ctEnd), { color: col, label: L(lab, "ct'", "$ct'$") });
+    S.arrow(Q(0, 0), Q(xEnd, b * xEnd), { color: col, label: L(lab, "x'", "$x'$"), labelSide: -1 });
+    for (let i = 1; i * gam < Lr; i++) {
+      const a = Q(gam * b * i, gam * i), c = Q(gam * i, gam * b * i);
+      S.circle(a, 2.5 * s, { fill: col, color: col });
+      S.circle(c, 2.5 * s, { fill: col, color: col });
+    }
+    S.label(L(lab, "beta", `$\\beta = ${+b.toFixed(3)},\\ \\gamma = ${+gam.toFixed(3)}$`), Q(lo, Lr), [1, 1], { size: 18 });
+    // events, with their coordinates in both frames
+    const values = { gamma: +gam.toPrecision(5), events: [] };
+    for (const ev of p.events ?? []) {
+      const x = ev.x ?? 0, ct = ev.ct ?? 0, E = Q(x, ct);
+      const xp = gam * (x - b * ct), ctp = gam * (ct - b * x);
+      values.events.push({ label: ev.label, x, ct, x_: +xp.toPrecision(4), ct_: +ctp.toPrecision(4) });
+      // dashed lines parallel to the moving axes, to read off x' and ct'
+      S.path([E, Q(x, 0)], { color: "#6c727c", dash: true, w: S.lw * 0.5 });
+      S.path([E, Q(0, ct)], { color: "#6c727c", dash: true, w: S.lw * 0.5 });
+      S.path([E, Q(gam * gam * (x - b * ct), gam * gam * b * (x - b * ct))], { color: col, dash: true, w: S.lw * 0.6 });
+      S.path([E, Q(gam * gam * b * (ct - b * x), gam * gam * (ct - b * x))], { color: col, dash: true, w: S.lw * 0.6 });
+      S.circle(E, 5 * s, { fill: S.color(ev.color, "#6ccf7f"), color: S.color(ev.color, "#6ccf7f") });
+      if (ev.label) S.label(ev.label, E, unit([1, -1]), { color: S.color(ev.color, "#6ccf7f"), size: 20 });
+    }
+    return values;
+  }
+
+  // Parameters given as text are expressions in the linked graph's variables.
+  const TEXT_PARAMS = new Set(["kind", "link", "orientation", "forces", "labels", "elements", "current", "events", "path_color", "object_color", "image_color", "ray_color"]);
+  function resolveParams(params, vars) {
+    const out = {};
+    for (const [k, val] of Object.entries(params ?? {})) {
+      if (typeof val === "string" && !TEXT_PARAMS.has(k)) {
+        try {
+          const x = math.evaluate(val, { ...vars });
+          out[k] = typeof x === "number" && Number.isFinite(x) ? x : val;
+        } catch { out[k] = val; }
+      } else out[k] = val;
+    }
+    return out;
+  }
+
+  const KINDS = { incline, block, pendulum, spring, pulley, projectile, circular, circuit, lens, minkowski };
   const info = new WeakMap();
 
-  function render(it, { text, measure, color }) {
+  function render(it, { text, measure, color, vars }) {
     const fn = KINDS[it.kind];
     if (!fn) throw new Error(`Unknown diagram kind "${it.kind}" (${Object.keys(KINDS).join(", ")})`);
-    const S = new Sketch({ ink: it.color ?? "#f2f2f2", s: it.scale ?? 1, measure, text, color });
-    const values = fn(S, it.params ?? {}) ?? {};
+    const S = new Sketch({ ink: it.color ?? "#f2f2f2", s: it.scale ?? 1, measure, text, color, vars });
+    const params = resolveParams(it.params, vars);
+    // expressions that could not be computed (unknown variable, no link)
+    const bad = Object.entries(params).filter(([k, x]) => typeof x === "string" && !TEXT_PARAMS.has(k));
+    for (const [k] of bad) delete params[k]; // drawn with the default instead
+    const values = fn(S, params) ?? {};
+    if (bad.length) values.unresolved = bad.map(([k]) => k);
     const xs = S.pts.map((q) => q[0]), ys = S.pts.map((q) => q[1]);
     const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
     const pad = 6;
